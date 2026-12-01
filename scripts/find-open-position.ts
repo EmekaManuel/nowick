@@ -5,7 +5,7 @@ import "dotenv/config";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshEventCoder } from "@coral-xyz/anchor";
 import bs58 from "bs58";
-import { loadIdl, decodeSelfCpiEvent } from "./idl.js";
+import { loadIdl, decodeSelfCpiEvent } from "../src/chain/idl.js";
 
 const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
 

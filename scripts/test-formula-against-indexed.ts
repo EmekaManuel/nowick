@@ -5,8 +5,8 @@
 import "dotenv/config";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
-import { loadIdl } from "./idl.js";
-import { pool } from "./db.js";
+import { loadIdl } from "../src/chain/idl.js";
+import { pool } from "../src/data/db.js";
 
 async function main() {
   const idl = loadIdl();

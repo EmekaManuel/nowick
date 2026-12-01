@@ -13,27 +13,35 @@ export interface Ledger {
   endingCollateralUsd: number;
 }
 
-/** Where every dollar of collateral went, across a position's full event history. */
+/**
+ * Where every dollar of collateral went, for the event (typically a Liquidate or Decrease)
+ * that ends a position's life. Fee fields (positionFeeUsd, fundingFeeUsd, priceImpactFeeUsd)
+ * are cumulative-since-open on every event (docs/CHAIN.md phase 0d, confirmed to generalize
+ * beyond just fundingFeeUsd), so only the LAST event's values are used — summing across events
+ * double-counts. priceImpactFeeUsd is also already a *component* of positionFeeUsd, not
+ * additional to it, so it's decomposed out rather than added again. The price move itself
+ * (pnlDeltaUsd) is a separate, non-fee line needed to make the ledger balance: for a full
+ * liquidation, starting − all fee lines − the price-move loss sums to exactly zero.
+ */
 export function buildLedger(events: PositionEvent[]): Ledger {
   const sorted = [...events].sort((a, b) => a.blockTimeMs - b.blockTimeMs);
-  const entries: LedgerEntry[] = [];
-  let starting = 0;
+  const last = sorted[sorted.length - 1];
+  if (!last) return { entries: [], startingCollateralUsd: 0, endingCollateralUsd: 0 };
 
-  for (const e of sorted) {
-    if (e.eventType === "IncreasePositionEvent" || e.eventType === "InstantIncreasePositionEvent") {
-      // first increase establishes starting collateral; later ones are deposits/size adds
-      if (entries.length === 0 && e.originalCollateralUsd == null) {
-        starting = 0; // increases don't carry originalCollateralUsd; collateral delta IS the deposit
-      }
-    }
-    if (e.fundingFeeUsd) entries.push({ label: "Borrow fee", amountUsd: -usd(e.fundingFeeUsd) });
-    if (e.positionFeeUsd) entries.push({ label: "Position/close fee", amountUsd: -usd(e.positionFeeUsd) });
-    if (e.priceImpactFeeUsd) entries.push({ label: "Price impact fee", amountUsd: -usd(e.priceImpactFeeUsd) });
-    if (e.liquidationFeeUsd) entries.push({ label: "Liquidation fee", amountUsd: -usd(e.liquidationFeeUsd) });
+  const starting = usd(last.originalCollateralUsd ?? 0n);
+  const baseCloseFee = usd(last.positionFeeUsd) - usd(last.priceImpactFeeUsd);
+
+  const entries: LedgerEntry[] = [];
+  if (baseCloseFee) entries.push({ label: "Position/close fee", amountUsd: -baseCloseFee });
+  if (last.priceImpactFeeUsd) entries.push({ label: "Price impact fee", amountUsd: -usd(last.priceImpactFeeUsd) });
+  if (last.fundingFeeUsd) entries.push({ label: "Borrow fee", amountUsd: -usd(last.fundingFeeUsd) });
+  if (last.liquidationFeeUsd) entries.push({ label: "Liquidation fee", amountUsd: -usd(last.liquidationFeeUsd) });
+  if (last.pnlDeltaUsd) {
+    const signed = last.hasProfit ? usd(last.pnlDeltaUsd) : -usd(last.pnlDeltaUsd);
+    entries.push({ label: "Price move", amountUsd: signed });
   }
 
-  const ending = sorted.length > 0 ? usd(sorted[sorted.length - 1].originalCollateralUsd ?? 0n) + entries.reduce((a, b) => a + b.amountUsd, 0) : 0;
-
+  const ending = starting + entries.reduce((a, b) => a + b.amountUsd, 0);
   return { entries, startingCollateralUsd: starting, endingCollateralUsd: ending };
 }
 
@@ -56,11 +64,22 @@ export function smallestSurvivingTopUp(params: { entryPriceUsd: number; triggerP
 export function buildSummaryLine(params: { asset: string; priceMovePct: number; liqPriceDeltaUsd: number; days: number }): string {
   const { asset, priceMovePct, liqPriceDeltaUsd, days } = params;
   const moveStr = `${Math.abs(priceMovePct).toFixed(1)}%`;
-  const dayStr = days === 1 ? "1 day" : `${days.toFixed(1)} days`;
+  const dayStr = formatDuration(days);
   if (Math.abs(priceMovePct) <= 2) {
     return `${asset} moved ${moveStr}. There was no wick. Borrow fees moved your liquidation price $${liqPriceDeltaUsd.toFixed(2)} over ${dayStr}.`;
   }
   return `${asset} moved ${moveStr} over ${dayStr}, crossing your liquidation price.`;
+}
+
+function formatDuration(days: number): string {
+  const minutes = Math.round(days * 24 * 60);
+  if (minutes < 60) return `${Math.max(1, minutes)} minute${minutes === 1 ? "" : "s"}`;
+  if (days < 1) {
+    const hours = Math.round(days * 24);
+    return `${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+  if (days === 1) return "1 day";
+  return `${days.toFixed(1)} days`;
 }
 
 function usd(microUsd: bigint | number): number {

@@ -3,7 +3,7 @@
 import "dotenv/config";
 import { VersionedTransaction } from "@solana/web3.js";
 import { BorshInstructionCoder } from "@coral-xyz/anchor";
-import { loadIdl } from "./idl.js";
+import { loadIdl } from "../src/chain/idl.js";
 
 const PERPS_PROGRAM_ID = "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu";
 

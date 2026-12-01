@@ -9,8 +9,8 @@ import "dotenv/config";
 import { existsSync } from "node:fs";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
-import { pool } from "./db.js";
-import { loadIdl, jsonSafe } from "./idl.js";
+import { pool } from "../src/data/db.js";
+import { loadIdl, jsonSafe } from "../src/chain/idl.js";
 
 const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
 const INTERVAL_MS = 60_000;

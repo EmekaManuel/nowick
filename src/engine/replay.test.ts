@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { smallestSurvivingTopUp, buildSummaryLine } from "./replay.js";
+import { smallestSurvivingTopUp, buildSummaryLine, buildLedger } from "./replay.js";
 import { liquidationPrice, maxLossUsd } from "./liquidation-math.js";
+import type { PositionEvent } from "./types.js";
 
 // Same real BTC liquidation fixture as liquidation-math.test.ts.
 const REAL = {
@@ -44,6 +45,50 @@ test("smallestSurvivingTopUp round-trips through liquidationPrice on real data: 
   const revisedLiqPrice = liquidationPrice(REAL.entry, maxLoss, revisedCollateral, REAL.sizeUsd, REAL.side);
   // Long: surviving means the revised liqPrice sits at or below the real trigger price.
   assert.ok(revisedLiqPrice <= REAL.trigger, `revised liqPrice ${revisedLiqPrice} should be <= trigger ${REAL.trigger}`);
+});
+
+test("buildLedger uses only the final event's cumulative fee totals and balances to zero on a real full liquidation", () => {
+  // Real open + liquidate events for the same BTC position (docs/CHAIN.md "LiquidateFullPositionEvent
+  // decode"), signatures 5p2CCVb... (open) and S7AUbEL... (liquidate). If buildLedger summed fee
+  // fields across both events (the bug this locks in against), it would double-count the open
+  // event's position/price-impact fee instead of balancing to zero.
+  const openEvent: PositionEvent = {
+    signature: "5p2CCVb...",
+    blockTimeMs: 1,
+    eventType: "InstantIncreasePositionEvent",
+    side: 1,
+    entryPriceUsd: null,
+    triggerPriceUsd: REAL.entry,
+    sizeUsd: REAL.sizeUsd,
+    originalCollateralUsd: null,
+    positionFeeUsd: 2350247n,
+    fundingFeeUsd: 0n,
+    priceImpactFeeUsd: 335750n,
+    liquidationFeeUsd: null,
+    pnlDeltaUsd: null,
+    hasProfit: null,
+  };
+  const liquidateEvent: PositionEvent = {
+    signature: "S7AUbEL...",
+    blockTimeMs: 2,
+    eventType: "LiquidateFullPositionEvent",
+    side: 1,
+    entryPriceUsd: REAL.entry,
+    triggerPriceUsd: REAL.trigger,
+    sizeUsd: REAL.sizeUsd,
+    originalCollateralUsd: REAL.collateral,
+    positionFeeUsd: REAL.positionFee,
+    fundingFeeUsd: REAL.fundingFee,
+    priceImpactFeeUsd: 335749n,
+    liquidationFeeUsd: 6698300n,
+    pnlDeltaUsd: 6846126n,
+    hasProfit: false,
+  };
+
+  const ledger = buildLedger([openEvent, liquidateEvent]);
+  const closeFeeEntries = ledger.entries.filter((e) => e.label === "Position/close fee");
+  assert.equal(closeFeeEntries.length, 1, "positionFee must appear once, not once per event");
+  assert.ok(Math.abs(ledger.endingCollateralUsd) < 0.001, `expected ~$0 remaining on a full liquidation, got $${ledger.endingCollateralUsd}`);
 });
 
 test("buildSummaryLine avoids banned marketing words and uses the 'no wick' line under 2%", () => {
