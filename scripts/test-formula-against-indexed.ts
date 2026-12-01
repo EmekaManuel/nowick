@@ -23,6 +23,7 @@ async function main() {
 
   console.log(`Testing formula against ${rows.length} indexed liquidation(s).\n`);
   const errors: number[] = [];
+  const relErrors: number[] = [];
 
   for (const r of rows) {
     const sizeUsd = BigInt(r.size_usd);
@@ -48,15 +49,21 @@ async function main() {
     const err = predicted > trigger ? predicted - trigger : trigger - predicted;
     const errUsd = Number(err) / 1e6;
     errors.push(errUsd);
+    relErrors.push(Number(err) / Number(trigger));
 
-    console.log(`${r.signature.slice(0, 12)}  lev=${maxLeverage}x  predicted=${(Number(predicted) / 1e6).toFixed(4)}  actual=${(Number(trigger) / 1e6).toFixed(4)}  err=$${errUsd.toFixed(6)}`);
+    console.log(`${r.signature.slice(0, 12)}  lev=${maxLeverage}x  predicted=${(Number(predicted) / 1e6).toFixed(4)}  actual=${(Number(trigger) / 1e6).toFixed(4)}  err=$${errUsd.toFixed(6)}  rel=${(100 * (Number(err) / Number(trigger))).toFixed(5)}%`);
   }
 
   if (errors.length > 0) {
     const within1c = errors.filter((e) => e <= 0.01).length;
     const within10c = errors.filter((e) => e <= 0.1).length;
-    console.log(`\n${within1c}/${errors.length} within $0.01, ${within10c}/${errors.length} within $0.10. Mean error: $${(errors.reduce((a, b) => a + b, 0) / errors.length).toFixed(4)}`);
+    console.log(`\n${within1c}/${errors.length} within $0.01, ${within10c}/${errors.length} within $0.10. Mean abs error: $${(errors.reduce((a, b) => a + b, 0) / errors.length).toFixed(4)}`);
+
+    relErrors.sort((a, b) => a - b);
+    const pct = (p: number) => relErrors[Math.min(relErrors.length - 1, Math.floor(p * relErrors.length))];
+    console.log(`Relative error — median: ${(pct(0.5) * 100).toFixed(5)}%, p90: ${(pct(0.9) * 100).toFixed(5)}%, max: ${(relErrors[relErrors.length - 1] * 100).toFixed(5)}%`);
   }
+  await pool.end();
 }
 
 main().catch((err) => {
