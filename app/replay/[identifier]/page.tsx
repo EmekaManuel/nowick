@@ -12,8 +12,8 @@ export default async function ReplayPage({ params }: { params: Promise<{ identif
   if (!data) {
     return (
       <main className="wrap">
-        <h1 style={{ fontSize: 20, fontWeight: 600 }}>Not found</h1>
-        <p style={{ color: "#6b7280" }}>
+        <h1 style={{ fontSize: 22, marginBottom: 8 }}>Not found</h1>
+        <p style={{ color: "var(--muted)" }}>
           No liquidation found for <span className="mono">{identifier}</span>. It may not have been indexed yet — the indexer is still working backward through recent history.
         </p>
       </main>
@@ -32,33 +32,40 @@ export default async function ReplayPage({ params }: { params: Promise<{ identif
 
   return (
     <main className="wrap">
-      <p style={{ fontSize: 16, marginBottom: 20 }}>{data.summaryLine}</p>
+      <span className="badge" style={{ marginBottom: 14 }}>
+        Replay
+      </span>
+      <h1 style={{ fontSize: 26, lineHeight: 1.3, marginBottom: 28 }}>{data.summaryLine}</h1>
 
-      <PriceChart points={chartPoints} />
+      <div className="card">
+        <PriceChart points={chartPoints} />
+      </div>
 
-      <h2 style={{ fontSize: 15, fontWeight: 600, marginTop: 32, marginBottom: 8 }}>Where your ${data.originalCollateralUsd.toFixed(2)} went</h2>
-      <div>
+      <h2 style={{ fontSize: 16, marginTop: 36, marginBottom: 12 }}>Where your ${data.originalCollateralUsd.toFixed(2)} went</h2>
+      <div className="card" style={{ padding: "4px 24px" }}>
         {data.ledger.entries.map((e, i) => (
           <div className="ledger-row mono" key={i}>
-            <span>{e.label}</span>
-            <span>{e.amountUsd < 0 ? "-" : "+"}${Math.abs(e.amountUsd).toFixed(2)}</span>
+            <span style={{ fontFamily: "var(--font-sans)" }}>{e.label}</span>
+            <span style={{ color: e.amountUsd < 0 ? "var(--alarm)" : "var(--ink)" }}>
+              {e.amountUsd < 0 ? "-" : "+"}${Math.abs(e.amountUsd).toFixed(2)}
+            </span>
           </div>
         ))}
-        <div className="ledger-row mono" style={{ fontWeight: 600 }}>
-          <span>Remaining</span>
+        <div className="ledger-row mono" style={{ fontWeight: 650 }}>
+          <span style={{ fontFamily: "var(--font-sans)" }}>Remaining</span>
           <span>${data.ledger.endingCollateralUsd.toFixed(2)}</span>
         </div>
       </div>
 
       {data.counterfactualTopUpUsd > 0 && (
-        <p style={{ marginTop: 20, fontSize: 14, color: "#6b7280" }}>
+        <p style={{ marginTop: 24, fontSize: 15, color: "var(--ink-soft)" }}>
           The smallest top-up that would have survived: <span className="mono">${data.counterfactualTopUpUsd.toFixed(0)}</span>.
         </p>
       )}
 
-      <p style={{ marginTop: 24, fontSize: 13, color: "#6b7280" }} className="mono">
+      <p style={{ marginTop: 28, fontSize: 13, color: "var(--faint)" }} className="mono">
         {data.asset} {data.side === 1 ? "long" : "short"} · owner {truncate(data.owner)} · liquidated in{" "}
-        <a href={`https://solscan.io/tx/${data.liquidationSignature}`} target="_blank" rel="noreferrer">
+        <a href={`https://solscan.io/tx/${data.liquidationSignature}`} target="_blank" rel="noreferrer" style={{ color: "var(--muted)" }}>
           {truncate(data.liquidationSignature)}
         </a>
       </p>

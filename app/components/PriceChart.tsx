@@ -8,10 +8,10 @@ import { useMemo, useState } from "react";
 // reserved status/alarm color. Validated with the dataviz skill's contrast check, not eyeballed
 // (the skill's chroma-floor check is scoped to categorical palettes and doesn't apply to a
 // neutral/status pair like this one).
-const PRICE_COLOR = "#6b7280";
-const LIQ_COLOR = "#dc2626";
-const GRID_COLOR = "#e5e7eb";
-const TEXT_COLOR = "#6b7280";
+const PRICE_COLOR = "#6b6b6b";
+const LIQ_COLOR = "#c0272d";
+const GRID_COLOR = "#e7e5e2";
+const TEXT_COLOR = "#6b6b6b";
 
 export interface ChartPoint {
   atMs: number;
@@ -88,7 +88,13 @@ export function PriceChart({ points, width = 760, height = 280 }: { points: Char
   const yTicks = [minPrice, minPrice + (maxPrice - minPrice) / 2, maxPrice];
 
   return (
-    <svg width={width} height={height} className="select-none font-mono text-xs" role="img" aria-label="Price and liquidation price over time">
+    <svg
+      width={width}
+      height={height}
+      style={{ userSelect: "none", fontFamily: "var(--font-mono, monospace)", fontSize: 12 }}
+      role="img"
+      aria-label="Price and liquidation price over time"
+    >
       {yTicks.map((t, i) => (
         <g key={i}>
           <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={GRID_COLOR} strokeWidth={1} />
@@ -133,7 +139,18 @@ export function PriceChart({ points, width = 760, height = 280 }: { points: Char
 
       {hovered && (
         <foreignObject x={Math.min(x(hovered.atMs) + 8, width - 160)} y={pad.top} width={150} height={60}>
-          <div className="rounded border border-gray-200 bg-white px-2 py-1 text-[10px] font-mono text-gray-700 shadow-sm">
+          <div
+            style={{
+              borderRadius: 6,
+              border: "1px solid var(--border-strong, #d4d1cc)",
+              background: "var(--surface, #fff)",
+              padding: "6px 8px",
+              fontSize: 11,
+              fontFamily: "var(--font-mono, monospace)",
+              color: "var(--ink-soft, #3f3f3f)",
+              boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
+            }}
+          >
             <div>{new Date(hovered.atMs).toLocaleString()}</div>
             {hovered.priceUsd != null && <div style={{ color: PRICE_COLOR }}>price: {hovered.priceUsd.toFixed(4)}</div>}
             <div style={{ color: LIQ_COLOR }}>

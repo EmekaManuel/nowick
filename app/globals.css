@@ -1,69 +1,261 @@
 :root {
-  --ink: #111827;
-  --muted: #6b7280;
-  --border: #e5e7eb;
-  --bg: #ffffff;
-  --alarm: #dc2626;
+  /* Brand: a statement and a notice, not a trading terminal. One alarm color, everything
+     else neutral. No gradients. See docs/CHAIN.md / PLAN.md "Design". */
+  --bg: #fafaf9;
+  --surface: #ffffff;
+  --ink: #111111;
+  --ink-soft: #3f3f3f;
+  --muted: #6b6b6b;
+  --faint: #9c9c9c;
+  --border: #e7e5e2;
+  --border-strong: #d4d1cc;
+  --alarm: #c0272d;
+  --alarm-soft: #fbe9e9;
+  --focus: #111111;
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+
+  --radius: 8px;
+  --radius-sm: 6px;
+  --content-width: 760px;
+  --wide-width: 1040px;
 }
 
 * {
   box-sizing: border-box;
 }
 
+html {
+  background: var(--bg);
+}
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  line-height: 1.5;
+  font-family: var(--font-sans), var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
 }
 
-.mono {
-  font-family: "SF Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+h1,
+h2,
+h3 {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+p {
+  margin: 0;
 }
 
 a {
   color: inherit;
 }
 
-.wrap {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 32px 20px 80px;
+.mono {
+  font-family: var(--font-mono), var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
+.wrap {
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5) var(--space-9);
+}
+
+.wrap-wide {
+  max-width: var(--wide-width);
+  margin: 0 auto;
+  padding: 0 var(--space-5);
+}
+
+/* Nav */
+.nav {
+  border-bottom: 1px solid var(--border);
+}
+.nav-inner {
+  max-width: var(--wide-width);
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: 14px;
+  color: var(--muted);
+}
+.nav-links a:hover {
+  color: var(--ink);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 650;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+/* Footer */
 .footer {
   border-top: 1px solid var(--border);
-  color: var(--muted);
+  color: var(--faint);
   font-size: 13px;
-  padding: 16px 20px;
+  padding: var(--space-5) var(--space-5);
   text-align: center;
 }
 
-input[type="text"] {
-  font-family: inherit;
-  font-size: 15px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  width: 100%;
-}
-
-button {
-  font-family: inherit;
-  font-size: 15px;
-  padding: 10px 16px;
+/* Buttons */
+button,
+.btn {
+  font-family: var(--font-sans), var(--font-sans);
+  font-size: 14px;
+  font-weight: 560;
+  padding: 10px 18px;
   border: 1px solid var(--ink);
   background: var(--ink);
-  color: white;
-  border-radius: 6px;
+  color: var(--surface);
+  border-radius: var(--radius-sm);
   cursor: pointer;
+  transition: opacity 0.12s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+}
+button:hover,
+.btn:hover {
+  opacity: 0.82;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.btn-secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+}
+.btn-secondary:hover {
+  opacity: 1;
+  border-color: var(--ink);
+}
+
+/* Inputs */
+input[type="text"],
+input[type="number"] {
+  font-family: var(--font-sans), var(--font-sans);
+  font-size: 15px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  width: 100%;
+}
+input:focus {
+  outline: none;
+  border-color: var(--focus);
+}
+input::placeholder {
+  color: var(--faint);
+}
+
+/* Cards / rows */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-5);
+}
+
+.row-divider {
+  border-bottom: 1px solid var(--border);
 }
 
 .ledger-row {
   display: flex;
   justify-content: space-between;
-  padding: 6px 0;
+  padding: 10px 0;
   border-bottom: 1px solid var(--border);
   font-size: 14px;
+}
+.ledger-row:last-child {
+  border-bottom: none;
+}
+
+.pillar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-5);
+}
+@media (max-width: 760px) {
+  .pillar-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.stat-banner {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: var(--space-5) var(--space-6);
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+/* Override @solana/wallet-adapter-react-ui's default purple DM-Sans theme to match the brand. */
+.wallet-adapter-button {
+  font-family: var(--font-sans), var(--font-sans) !important;
+  font-size: 14px !important;
+  font-weight: 560 !important;
+  height: auto !important;
+  line-height: normal !important;
+  padding: 10px 18px !important;
+  border-radius: var(--radius-sm) !important;
+}
+.wallet-adapter-button-trigger {
+  background-color: var(--ink) !important;
+}
+.wallet-adapter-button:not([disabled]):hover {
+  background-color: var(--ink) !important;
+  opacity: 0.82;
+}
+.wallet-adapter-modal,
+.wallet-adapter-modal-list-more {
+  font-family: var(--font-sans), var(--font-sans) !important;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 560;
+  padding: 3px 9px;
+  border-radius: 100px;
+  background: var(--alarm-soft);
+  color: var(--alarm);
 }

@@ -87,44 +87,49 @@ export default function SavePage() {
 
   return (
     <main className="wrap">
-      <h1 style={{ fontSize: 18, fontWeight: 600, marginBottom: 4 }}>Save</h1>
-      <p className="mono" style={{ color: "#6b7280", marginBottom: 20, fontSize: 13 }}>
+      <span className="badge" style={{ marginBottom: 14 }}>
+        Save
+      </span>
+      <h1 style={{ fontSize: 24, marginBottom: 6 }}>Add collateral</h1>
+      <p className="mono" style={{ color: "var(--muted)", marginBottom: 24, fontSize: 13 }}>
         position {truncate(position)}
       </p>
 
       <WalletMultiButton />
 
       {result ? (
-        <div style={{ marginTop: 24 }}>
-          <p>Sent. Confirming on-chain — this can take a few seconds.</p>
-          <a className="mono" href={`https://solscan.io/tx/${result.txid}`} target="_blank" rel="noreferrer">
+        <div className="card" style={{ marginTop: 24 }}>
+          <p style={{ marginBottom: 8 }}>Sent. Confirming on-chain — this can take a few seconds.</p>
+          <a className="mono" href={`https://solscan.io/tx/${result.txid}`} target="_blank" rel="noreferrer" style={{ color: "var(--ink-soft)" }}>
             {truncate(result.txid)}
           </a>
         </div>
       ) : (
         <>
           <div style={{ marginTop: 24, display: "flex", gap: 8, alignItems: "center" }}>
-            <label htmlFor="amount">Add $</label>
-            <input id="amount" type="text" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ width: 100 }} />
+            <label htmlFor="amount" style={{ fontSize: 15 }}>
+              Add $
+            </label>
+            <input id="amount" type="text" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ width: 110 }} />
             <button type="button" onClick={getQuote} disabled={loading}>
               Review
             </button>
           </div>
 
           {quote && (
-            <div style={{ marginTop: 20, border: "1px solid #e5e7eb", borderRadius: 8, padding: 16 }}>
-              <p style={{ marginBottom: 12 }}>{quote.plainDescription}</p>
-              <div className="mono" style={{ fontSize: 14 }}>
+            <div className="card" style={{ marginTop: 20 }}>
+              <p style={{ marginBottom: 16, fontSize: 15 }}>{quote.plainDescription}</p>
+              <div className="mono" style={{ fontSize: 14, color: "var(--ink-soft)", display: "flex", flexDirection: "column", gap: 4 }}>
                 <div>
-                  Liquidation price: ${quote.currentLiquidationPriceUsd.toFixed(4)} → ${quote.newLiquidationPriceUsd.toFixed(4)}
+                  Liquidation price: ${quote.currentLiquidationPriceUsd.toFixed(4)} → <span style={{ color: "var(--ink)", fontWeight: 650 }}>${quote.newLiquidationPriceUsd.toFixed(4)}</span>
                 </div>
                 <div>Mark price: ${quote.markPriceUsd.toFixed(4)}</div>
               </div>
 
               {!publicKey ? (
-                <p style={{ marginTop: 16, color: "#6b7280" }}>Connect the position&apos;s own wallet above to sign.</p>
+                <p style={{ marginTop: 18, color: "var(--muted)", fontSize: 14 }}>Connect the position&apos;s own wallet above to sign.</p>
               ) : (
-                <button type="button" onClick={signAndSend} disabled={loading} style={{ marginTop: 16 }}>
+                <button type="button" onClick={signAndSend} disabled={loading} style={{ marginTop: 18 }}>
                   Sign and send
                 </button>
               )}
@@ -134,7 +139,7 @@ export default function SavePage() {
       )}
 
       {error && (
-        <p style={{ marginTop: 16, color: "#dc2626" }} className="mono">
+        <p style={{ marginTop: 16, color: "var(--alarm)" }} className="mono">
           {error}
         </p>
       )}
