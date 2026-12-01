@@ -12,6 +12,10 @@ Format per entry:
 
 ---
 
+## Phase 1 indexer — running
+- **Status:** `scripts/indexer.ts` running continuously in the background (resumable via `indexer_state.before_signature`), walking backward through Perps-program history toward a 30-day lookback, storing Increase/Decrease/Liquidate events in `position_events`. Headline query at `db/headline_query.sql`. Formula validation (`scripts/test-formula-against-indexed.ts`) grows automatically as the indexer accumulates more — currently 5/7 liquidations within $0.01, 6/7 within $0.10 using the confirmed formula from the "LiquidateFullPositionEvent decode" section below.
+- **No shortcut exists for market-wide liquidation history:** checked Jupiter's own `/trades` API endpoint first — it requires a `walletAddress` (per-user lookup, not a market-wide feed) so it can't replace scanning. Also checked whether liquidations are triggered by one or two dedicated keeper bots (would let us scan just their signatures instead of the whole program's firehose) — the two keeper wallets seen on our known liquidations (`H3dDE6K6uqBp5kBKctH6w8hzpV5eAmxUiqvcdHxuE9i4`, `DFZcDnmEYNUK1khquZzx5dQYiEyjJ3N5STqaDVLZ88ZU`) fire many unrelated instruction types every few seconds, so they're general-purpose keepers, not liquidation-only bots — no density win there either. Full backward scan via the bulk Helius API (proven in phase 0b) is the only path; it just needs to keep running.
+
 ## Program
 - **Claim:** Jupiter Perps program id `PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu` has a published on-chain IDL: 59 instructions, 8 accounts, 25 events.
 - **Source:** `Program.fetchIdl` via Helius mainnet RPC, 2026-12-01. Saved to `src/idl/perpetuals-onchain.json`.
