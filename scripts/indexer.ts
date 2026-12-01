@@ -24,14 +24,14 @@ const RELEVANT_EVENTS = new Set([
   "LiquidateFullPositionEvent",
 ]);
 
-async function withRetry<T>(fn: () => Promise<T>, attempts = 4): Promise<T> {
+async function withRetry<T>(fn: () => Promise<T>, attempts = 8): Promise<T> {
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
     try {
       return await fn();
     } catch (err) {
       lastErr = err;
-      await new Promise((r) => setTimeout(r, 500 * 2 ** i));
+      await new Promise((r) => setTimeout(r, Math.min(500 * 2 ** i, 30_000)));
     }
   }
   throw lastErr;
@@ -70,11 +70,33 @@ async function main() {
 
   while (true) {
     batch++;
-    const sigInfos = await withRetry(() => connection.getSignaturesForAddress(PERPS_PROGRAM_ID, { limit: 100, before }));
-    if (sigInfos.length === 0) {
-      console.log("Reached the beginning of program history.");
-      break;
+    let sigInfos: Awaited<ReturnType<typeof connection.getSignaturesForAddress>>;
+    let txs: any[];
+    try {
+      sigInfos = await withRetry(() => connection.getSignaturesForAddress(PERPS_PROGRAM_ID, { limit: 100, before }));
+      if (sigInfos.length === 0) {
+        console.log("Reached the beginning of program history.");
+        break;
+      }
+
+      const res = await withRetry(() =>
+        fetch(`https://api.helius.xyz/v0/transactions?api-key=${apiKey}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transactions: sigInfos.map((s) => s.signature) }),
+        })
+      );
+      if (!res.ok) throw new Error(`Helius bulk fetch failed: ${res.status}`);
+      txs = await res.json();
+    } catch (err) {
+      // Cursor isn't advanced yet, so this same batch is simply retried next iteration —
+      // a transient network blip shouldn't kill a process meant to run for hours.
+      console.error(`Batch ${batch} failed, will retry: ${err instanceof Error ? err.message : err}`);
+      await new Promise((r) => setTimeout(r, 5000));
+      continue;
     }
+
+    // Only now that the batch is fully fetched do we commit to having scanned past it.
     before = sigInfos[sigInfos.length - 1].signature;
     await setCursor(before);
 
@@ -82,19 +104,6 @@ async function main() {
     if (oldestBlockTime && oldestBlockTime * 1000 < cutoff) {
       console.log("Reached the 30-day lookback target.");
     }
-
-    const res = await withRetry(() =>
-      fetch(`https://api.helius.xyz/v0/transactions?api-key=${apiKey}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transactions: sigInfos.map((s) => s.signature) }),
-      })
-    );
-    if (!res.ok) {
-      console.error(`Helius bulk fetch failed: ${res.status}, retrying next loop`);
-      continue;
-    }
-    const txs: any[] = await res.json();
 
     let batchEvents = 0;
     for (const tx of txs) {
