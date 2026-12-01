@@ -15,7 +15,8 @@
     "decode-api-tx": "tsx scripts/decode-api-tx.ts",
     "simulate-api-tx": "tsx scripts/simulate-api-tx.ts",
     "indexer": "tsx scripts/indexer.ts",
-    "test-formula": "tsx scripts/test-formula-against-indexed.ts"
+    "test-formula": "tsx scripts/test-formula-against-indexed.ts",
+    "test": "node --import tsx/esm --test src/engine/*.test.ts"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.30.1",
