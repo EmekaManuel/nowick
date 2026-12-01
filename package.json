@@ -16,18 +16,26 @@
     "simulate-api-tx": "tsx scripts/simulate-api-tx.ts",
     "indexer": "tsx scripts/indexer.ts",
     "test-formula": "tsx scripts/test-formula-against-indexed.ts",
-    "test": "node --import tsx/esm --test src/engine/*.test.ts"
+    "test": "node --import tsx/esm --test src/engine/*.test.ts",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.30.1",
     "@solana/web3.js": "^1.95.3",
     "bs58": "^6.0.0",
     "dotenv": "^16.4.5",
-    "pg": "^8.13.1"
+    "next": "^15.1.0",
+    "pg": "^8.13.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",
     "@types/pg": "^8.11.10",
+    "@types/react": "^19.0.1",
+    "@types/react-dom": "^19.0.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

@@ -10,7 +10,7 @@ import "dotenv/config";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshEventCoder } from "@coral-xyz/anchor";
 import bs58 from "bs58";
-import { loadIdl, decodeSelfCpiEvent } from "./idl.js";
+import { loadIdl, decodeSelfCpiEvent, jsonSafe } from "./idl.js";
 import { pool } from "./db.js";
 
 const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
@@ -168,7 +168,7 @@ async function main() {
             d.hasProfit ?? null,
             priceMovePct,
             feeShare,
-            JSON.stringify(d, (_k, v) => (v?.toString && v.constructor?.name === "BN" ? v.toString() : v)),
+            JSON.stringify(jsonSafe(d)),
           ]
         );
       }

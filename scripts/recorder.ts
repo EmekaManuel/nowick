@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
 import { pool } from "./db.js";
-import { loadIdl } from "./idl.js";
+import { loadIdl, jsonSafe } from "./idl.js";
 
 const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
 const INTERVAL_MS = 60_000;
@@ -49,18 +49,6 @@ function bnToString(v: unknown): string | null {
   // Anchor BN instances expose toString(); plain numbers/strings pass through.
   if (typeof v === "object" && v !== null && "toString" in v) return (v as any).toString();
   return String(v);
-}
-
-function jsonSafe(obj: unknown): unknown {
-  return JSON.parse(
-    JSON.stringify(obj, (_k, v) => {
-      if (typeof v === "object" && v !== null && "toString" in v && v.constructor?.name === "BN") {
-        return v.toString();
-      }
-      if (typeof v === "bigint") return v.toString();
-      return v;
-    })
-  );
 }
 
 async function main() {

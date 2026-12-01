@@ -21,6 +21,27 @@ export function decodeSelfCpiEvent(eventCoder: BorshEventCoder, rawIxData: Buffe
 }
 
 /**
+ * Recursively converts BN/PublicKey instances to decimal/base58 strings. Needed because
+ * `JSON.stringify`'s replacer callback receives the result of `value.toJSON()` when one is
+ * defined — bn.js's `toJSON()` returns a *hex* string, which runs before any custom replacer
+ * ever sees the real BN — so `JSON.stringify(x, (_k, v) => v.toString())` silently stores hex,
+ * not decimal. Converting beforehand, like this, is the only way to get decimal out.
+ */
+export function jsonSafe(value: unknown): unknown {
+  if (value == null) return value;
+  if (typeof value === "bigint") return value.toString();
+  if (Array.isArray(value)) return value.map(jsonSafe);
+  if (typeof value === "object") {
+    const ctorName = (value as any).constructor?.name;
+    if (ctorName === "BN" || ctorName === "PublicKey") return (value as any).toString();
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = jsonSafe(v);
+    return out;
+  }
+  return value;
+}
+
+/**
  * The on-chain Perps IDL predates Anchor's 0.30 IDL spec change, so @coral-xyz/anchor@0.30's
  * coders reject it as-is:
  *  - type names use the old spelling ("publicKey" instead of "pubkey")
