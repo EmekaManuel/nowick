@@ -8,7 +8,12 @@
     "decode-liquidation": "tsx scripts/decode-liquidation.ts",
     "decode-deposit": "tsx scripts/decode-deposit.ts",
     "recorder": "tsx scripts/recorder.ts",
-    "db:migrate": "tsx scripts/migrate.ts"
+    "db:migrate": "tsx scripts/migrate.ts",
+    "find-recent-liquidation": "tsx scripts/find-recent-liquidation.ts",
+    "find-open-position": "tsx scripts/find-open-position.ts",
+    "verify-liquidation-math": "tsx scripts/verify-liquidation-math.ts",
+    "decode-api-tx": "tsx scripts/decode-api-tx.ts",
+    "simulate-api-tx": "tsx scripts/simulate-api-tx.ts"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.30.1",
