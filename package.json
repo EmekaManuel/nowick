@@ -18,6 +18,7 @@
     "test-formula": "tsx scripts/test-formula-against-indexed.ts",
     "test": "node --import tsx/esm --test src/engine/*.test.ts",
     "telegram-bot": "tsx scripts/telegram-bot.ts",
+    "test-save-quote": "tsx scripts/test-save-quote.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start"
@@ -27,6 +28,9 @@
     "@solana/web3.js": "^1.95.3",
     "bs58": "^6.0.0",
     "dotenv": "^16.4.5",
+    "@solana/wallet-adapter-base": "^0.9.23",
+    "@solana/wallet-adapter-react": "^0.15.35",
+    "@solana/wallet-adapter-react-ui": "^0.9.35",
     "next": "^15.1.0",
     "pg": "^8.13.1",
     "react": "^19.0.0",
