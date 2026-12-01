@@ -1,7 +1,12 @@
+"use client";
+
 import Link from "next/link";
 import { Logo } from "./Logo";
+import { useActionModal } from "./ActionModals";
 
 export function NavBar() {
+  const { openModal } = useActionModal();
+
   return (
     <nav className="nav">
       <div className="nav-inner">
@@ -10,8 +15,12 @@ export function NavBar() {
             <Logo />
           </Link>
           <div className="nav-links">
-            <Link href="/#replay">Replay</Link>
-            <Link href="/#watch">Watch</Link>
+            <button type="button" className="nav-link-btn" onClick={() => openModal("replay")}>
+              Replay
+            </button>
+            <button type="button" className="nav-link-btn" onClick={() => openModal("watch")}>
+              Watch
+            </button>
             <Link href="/#how">How it works</Link>
           </div>
         </div>

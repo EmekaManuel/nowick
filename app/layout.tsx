@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { inter, jetbrainsMono, newsreader } from "./fonts";
 import { NavBar } from "./components/NavBar";
+import { ActionModalProvider } from "./components/ActionModals";
 
 export const metadata: Metadata = {
   title: "No Wick — the margin call Jupiter Perps doesn't send",
@@ -13,9 +14,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} ${newsreader.variable}`}>
       <body>
-        <NavBar />
-        {children}
-        <footer className="footer">No Wick never holds your funds. You sign every transaction yourself. Not financial advice.</footer>
+        <ActionModalProvider>
+          <NavBar />
+          {children}
+          <footer className="footer">No Wick never holds your funds. You sign every transaction yourself. Not financial advice.</footer>
+        </ActionModalProvider>
       </body>
     </html>
   );

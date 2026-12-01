@@ -3,12 +3,11 @@ import { getHeadlineStat, getRecentLiquidations } from "../src/data/headline-dat
 import { getReplayData } from "../src/data/replay-data";
 import { PriceChart } from "./components/PriceChart";
 import { toChartPoints } from "./components/chart-points";
-import { ReplayForm, WatchForm } from "./components/HomeForms";
+import { HeroActions } from "./components/ActionModals";
 
 // A real liquidation (SOL long, 15 minutes, almost entirely inside the recorder's coverage so
 // most of its path is exact). Falls back to omitting the window if the database doesn't have it.
 const EXAMPLE_SIGNATURE = "yLJv5DnQowh3yBhnzt1QE9JNyPP8K3KVracvihqoNfme3pWNBato35EvAhyGKPHN6namErscECxgaHZSDKZbdJN";
-const BOT_URL = "https://t.me/NowickSolanaBot";
 
 function formatLife(minutes: number): string {
   if (minutes < 60) return `${Math.max(1, minutes)} min`;
@@ -46,14 +45,7 @@ export default async function HomePage() {
             <p className="lede" style={{ marginTop: 28 }}>
               Replay how a liquidation really happened. Watch your open positions. Add collateral in one tap before the next one fires — signed in your own wallet, never ours.
             </p>
-            <div className="cta-row">
-              <a className="btn btn-lg" href="#replay">
-                Replay a liquidation
-              </a>
-              <a className="link-arrow" href={BOT_URL} target="_blank" rel="noreferrer">
-                Get Telegram alerts →
-              </a>
-            </div>
+            <HeroActions />
           </div>
 
           {example && (
@@ -115,39 +107,8 @@ export default async function HomePage() {
           </section>
         )}
 
-        <section className="section" id="replay">
-          <div className="cols" style={{ borderTop: "none" }}>
-            <div className="col">
-              <div className="eyebrow" style={{ marginBottom: 12 }}>
-                01 · Replay
-              </div>
-              <h3>See exactly how it happened</h3>
-              <p style={{ marginBottom: 20 }}>Paste a liquidated position or transaction. See price against your liquidation price, and a ledger of where every dollar of collateral went — price move versus fees.</p>
-              <ReplayForm />
-            </div>
-            <div className="col" id="watch">
-              <div className="eyebrow" style={{ marginBottom: 12 }}>
-                02 · Watch
-              </div>
-              <h3>See it coming</h3>
-              <p style={{ marginBottom: 20 }}>Paste a wallet. See each open position&apos;s hours left at current borrow rates, with a range from recent history.</p>
-              <WatchForm />
-            </div>
-            <div className="col">
-              <div className="eyebrow" style={{ marginBottom: 12 }}>
-                03 · Save
-              </div>
-              <h3>Answer it in one tap</h3>
-              <p style={{ marginBottom: 20 }}>An alert arrives with the exact top-up needed. Tap, review the new liquidation price, sign in your own wallet. No Wick never holds your funds.</p>
-              <a className="btn btn-secondary" href={BOT_URL} target="_blank" rel="noreferrer">
-                Open the Telegram bot
-              </a>
-            </div>
-          </div>
-        </section>
-
         {recent.length > 0 && (
-          <section className="section" style={{ paddingTop: 0 }}>
+          <section className="section">
             <h2 className="serif" style={{ fontSize: 34, letterSpacing: "-0.02em", fontWeight: 400, marginBottom: 6 }}>
               Recent liquidations
             </h2>
