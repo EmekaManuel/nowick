@@ -16,6 +16,34 @@ const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2q
 const INTERVAL_MS = 60_000;
 const IDL_PATH = "src/idl/perpetuals-onchain.json";
 
+// Trading-asset mints (docs/CHAIN.md "Recorder running + custody pubkeys identified"). Only
+// these three have a meaningful market price; USDC/USDT/JLP custodies don't.
+const TRADING_ASSET_MINTS = new Set([
+  "So11111111111111111111111111111111111111112", // SOL
+  "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", // BTC
+  "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", // ETH
+]);
+
+/**
+ * docs/CHAIN.md "Price history source": the real oracle Jupiter reads (Doves, backed by Pyth
+ * Lazer) has no public IDL to decode its account layout without guessing, and Pyth's own
+ * historical API now requires an API key we don't have. Jupiter's own public market-stats
+ * endpoint (already proven accurate against a real on-chain liquidation price in phase 0c) is
+ * the practical fallback PLAN.md itself allows ("the recorder also stores oracle prices").
+ */
+async function fetchMarketPrice(mint: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://perps-api.jup.ag/v1/market-stats?mint=${mint}`, {
+      headers: { "x-perps-api-version": "v2" },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.price ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function bnToString(v: unknown): string | null {
   if (v == null) return null;
   // Anchor BN instances expose toString(); plain numbers/strings pass through.
@@ -76,20 +104,21 @@ async function main() {
 
       // Confirmed field names from the on-chain IDL (docs/CHAIN.md): Custody.assets.{owned,locked},
       // Custody.fundingRateState.cumulativeInterestRate, Custody.jumpRateState.*.
-      // Custody.oracle only holds a *reference* (oracleAccount pubkey + oracleType) — the price
-      // itself lives in that separate Pyth/Doves account, not inline here. We don't resolve it in
-      // the recorder yet (phase 0e handles the price-history source); raw_account preserves
-      // oracleAccount so it can be backfilled later without re-recording.
+      // Custody.oracle only holds a *reference* (oracleAccount pubkey + oracleType) to a separate
+      // Doves account with no public IDL — oraclePrice below comes from Jupiter's own market-stats
+      // API instead (docs/CHAIN.md "Price history source"), not decoded from that account. raw_account
+      // still preserves oracleAccount in case a real decode becomes possible later.
       const mint = decoded.mint ? new PublicKey(decoded.mint).toBase58() : null;
       const assetsOwned = bnToString(decoded.assets?.owned);
       const assetsLocked = bnToString(decoded.assets?.locked);
       const cumulativeInterestRate = bnToString(decoded.fundingRateState?.cumulativeInterestRate);
+      const oraclePrice = mint && TRADING_ASSET_MINTS.has(mint) ? await fetchMarketPrice(mint) : null;
 
       await pool.query(
         `INSERT INTO custody_snapshots
            (slot, custody_pubkey, mint, assets_owned, assets_locked, cumulative_interest_rate,
-            funding_rate_state_raw, jump_rate_params_raw, raw_account)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            funding_rate_state_raw, jump_rate_params_raw, oracle_price, raw_account)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [
           slot,
           pubkey.toBase58(),
@@ -99,6 +128,7 @@ async function main() {
           cumulativeInterestRate,
           jsonSafe(decoded.fundingRateState ?? null),
           jsonSafe(decoded.jumpRateState ?? null),
+          oraclePrice,
           jsonSafe(decoded),
         ]
       );

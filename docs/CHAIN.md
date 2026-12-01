@@ -76,12 +76,21 @@ Format per entry:
 - **Source:** `jupiter-perps-api-sdk` npm package (inspected its source directly, not trusted blindly), live calls to `perps-api.jup.ag/v1` and live mainnet simulation via Helius, 2026-12-01. No real signature was ever created; no funds moved; devnet was confirmed to not have this program deployed at all (checked directly — the address is an empty system-owned account there), which is why this had to be validated against mainnet via simulation rather than devnet.
 - **Verified:** yes, decisively — Save exists, and the architecture is simpler and safer than planned.
 
-## fundingFeeUsd semantics
-- **Claim:** TBD — per-update vs since-open; does deposit reset snapshot
-- **Source:** TBD
-- **Verified:** no
+## fundingFeeUsd semantics — ANSWERED
+- **Claim:** `fundingFeeUsd` on every Increase/Decrease/Instant* event is **cumulative since the position was last fully opened** (i.e. since `Position.cumulativeInterestSnapshot` was last reset to match the custody's current `cumulativeInterestRate`) — **not** reset by a deposit/increase that keeps the position open, and **not** a fixed per-update increment.
+- **Evidence:** traced one real, actively-traded position (`63Yk8FrfQWCHEVNg8YFN1QMf3sVSAzWLfk26uSd4vf97`, SOL) across its full lifecycle, which opens, takes several deposits, fully closes, and reopens repeatedly (looks like a bot). Pattern, chronological:
+  - **13:15:17** fresh open (`InstantIncreasePositionEvent`) → `fundingFeeUsd: 0`
+  - **13:15:21 / :25 / :29 / :33** four deposits ~4s apart, same open cycle → `fundingFeeUsd: 5, 6, 7, 8` — small, monotonically growing, **not reset to 0 by any of these deposits**
+  - **14:14:23** full close (`InstantDecreasePositionEvent`, ~59 min after the last deposit, no deposits in between) → `fundingFeeUsd: 6685` — kept growing the whole time since the last deposit, confirming continuous accrual, not deposit-triggered settlement
+  - **14:33:39** fresh re-open of the same Position PDA → `fundingFeeUsd: 0` again — confirms the reset happens at **full open**, not at each deposit
+  - Pattern repeats identically two more times in the same position's history.
+- **Conclusion for the engine (phase 2):** a deposit (`sizeUsdDelta=0` increase, i.e. Save's mechanism) does **not** settle/reset accrued borrow fees — fees keep compounding against the position's original `cumulativeInterestSnapshot` from when it was opened. Replay's borrow-fee path must track time since **open**, not since the last deposit.
+- **Source:** `scripts/diag-funding-history.ts` against real mainnet signature history, 2026-12-01.
+- **Verified:** yes.
 
-## Price history source
-- **Claim:** TBD — Pyth Benchmarks vs Jupiter oracle at liquidation timestamps
-- **Source:** TBD
-- **Verified:** no
+## Price history source — partially answered, plan revised
+- **Claim:** The real-time price Jupiter's program actually reads is a "Doves" aggregator account (program `DoVEsk76QybCEHQGzkvYPWLQu9gzNoZZZt3TPiL597e`, referenced by `Custody.oracle.oracleAccount`/`dovesOracle`/`dovesAgOracle`), itself fed by Pyth Lazer (seen in simulation logs: `"Instruction: UpdateManyWithPythLazer"` then `"Instruction: UpdateAgPrice2"`, then `"Current price: ..."` matching our 1e6 USD scale). This is **not** vanilla Pyth — it's Jupiter's own aggregation layer on top of Pyth Lazer.
+- **"Pyth Benchmarks" (PLAN.md's first choice for historical price) has moved and now needs auth.** `benchmarks.pyth.network` (what PLAN.md assumed) 404s entirely — Pyth's historical/OHLC API now lives at `https://pyth.dourolabs.app/v1/{channel}/history` and requires a Bearer API token we don't have (401 without one). Confirmed via Pyth's current docs (`docs.pyth.network/api-reference/historical-prices/history`), not guessed. **If we want real Pyth historical backfill for pre-Dec-1 replays, we need a Pyth API key** — flagging this as a decision for the user, not blocking tonight's work.
+- **Revised plan, no new dependency needed:** Jupiter's own `GET https://perps-api.jup.ag/v1/market-stats?mint=<mint>` (already proven live and accurate in phase 0c — its BTC price matched our independently-decoded on-chain liquidation price) gives a current price per asset. The recorder now polls it every tick for SOL/ETH/BTC and stores it in `custody_snapshots.oracle_price`, so **exact price history starts accumulating from now (2026-12-01)** — satisfying PLAN.md's own fallback ("if history is hard to get, the recorder also stores oracle prices from 1 Dec") without needing to reverse-engineer the Doves account's on-chain binary layout (which has no public IDL — decoding it blind would violate the "never guess a layout" rule) or get a Pyth key tonight.
+- **Source:** `docs.pyth.network` (via web-fetch), live calls to `perps-api.jup.ag/v1/market-stats`, 2026-12-01.
+- **Verified:** partially — live price source identified and a working, already-proven substitute wired into the recorder; historical (pre-today) backfill via real Pyth data remains open pending an API key decision.
