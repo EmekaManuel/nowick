@@ -65,3 +65,29 @@ CREATE TABLE IF NOT EXISTS indexer_state (
   value      TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Phase 4: Telegram watch subscriptions. One row per (chat, wallet) a user has linked.
+CREATE TABLE IF NOT EXISTS watch_subscriptions (
+  id              BIGSERIAL PRIMARY KEY,
+  chat_id         BIGINT NOT NULL,
+  wallet_address  TEXT NOT NULL,
+  threshold_hours NUMERIC NOT NULL DEFAULT 6,
+  max_topup_usd   NUMERIC NOT NULL DEFAULT 50,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (chat_id, wallet_address)
+);
+
+-- Dedup/cooldown for alerts: one row per (chat, position), updated on each send.
+CREATE TABLE IF NOT EXISTS alert_log (
+  chat_id          BIGINT NOT NULL,
+  position_pubkey  TEXT NOT NULL,
+  last_alerted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (chat_id, position_pubkey)
+);
+
+-- Resumable Telegram getUpdates offset, mirrors indexer_state's role.
+CREATE TABLE IF NOT EXISTS telegram_state (
+  key        TEXT PRIMARY KEY,
+  value      TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

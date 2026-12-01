@@ -17,6 +17,7 @@
     "indexer": "tsx scripts/indexer.ts",
     "test-formula": "tsx scripts/test-formula-against-indexed.ts",
     "test": "node --import tsx/esm --test src/engine/*.test.ts",
+    "telegram-bot": "tsx scripts/telegram-bot.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start"

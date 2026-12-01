@@ -31,6 +31,7 @@ export interface WatchPosition {
 export async function getWatchData(walletAddress: string): Promise<WatchPosition[]> {
   const res = await fetch(`https://perps-api.jup.ag/v1/positions?walletAddress=${walletAddress}&includeClosedPositions=false`, {
     headers: { "x-perps-api-version": "v2" },
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`Jupiter positions API failed: ${res.status}`);
   const data = await res.json();
