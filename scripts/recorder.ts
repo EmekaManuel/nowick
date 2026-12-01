@@ -6,10 +6,11 @@
 // DATABASE_URL and HELIUS_RPC_URL in .env, and the schema applied (`pnpm db:migrate`).
 
 import "dotenv/config";
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
 import { pool } from "./db.js";
+import { loadIdl } from "./idl.js";
 
 const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
 const INTERVAL_MS = 60_000;
@@ -38,7 +39,7 @@ async function main() {
   if (!existsSync(IDL_PATH)) {
     throw new Error(`${IDL_PATH} missing — run \`pnpm fetch-idl\` first.`);
   }
-  const idl = JSON.parse(readFileSync(IDL_PATH, "utf8"));
+  const idl = loadIdl();
 
   const custodyAccountDef = idl.accounts?.find((a: any) => a.name === "Custody");
   if (!custodyAccountDef) {
@@ -73,17 +74,22 @@ async function main() {
         continue;
       }
 
+      // Confirmed field names from the on-chain IDL (docs/CHAIN.md): Custody.assets.{owned,locked},
+      // Custody.fundingRateState.cumulativeInterestRate, Custody.jumpRateState.*.
+      // Custody.oracle only holds a *reference* (oracleAccount pubkey + oracleType) — the price
+      // itself lives in that separate Pyth/Doves account, not inline here. We don't resolve it in
+      // the recorder yet (phase 0e handles the price-history source); raw_account preserves
+      // oracleAccount so it can be backfilled later without re-recording.
       const mint = decoded.mint ? new PublicKey(decoded.mint).toBase58() : null;
       const assetsOwned = bnToString(decoded.assets?.owned);
       const assetsLocked = bnToString(decoded.assets?.locked);
       const cumulativeInterestRate = bnToString(decoded.fundingRateState?.cumulativeInterestRate);
-      const oraclePrice = bnToString(decoded.oracle?.price ?? decoded.pricing?.price);
 
       await pool.query(
         `INSERT INTO custody_snapshots
            (slot, custody_pubkey, mint, assets_owned, assets_locked, cumulative_interest_rate,
-            funding_rate_state_raw, jump_rate_params_raw, oracle_price, oracle_price_raw, raw_account)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+            funding_rate_state_raw, jump_rate_params_raw, raw_account)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [
           slot,
           pubkey.toBase58(),
@@ -92,9 +98,7 @@ async function main() {
           assetsLocked,
           cumulativeInterestRate,
           jsonSafe(decoded.fundingRateState ?? null),
-          jsonSafe(decoded.jumpRateState ?? decoded.jumpRateParams ?? null),
-          oraclePrice,
-          jsonSafe(decoded.oracle ?? decoded.pricing ?? null),
+          jsonSafe(decoded.jumpRateState ?? null),
           jsonSafe(decoded),
         ]
       );

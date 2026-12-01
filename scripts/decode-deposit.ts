@@ -8,12 +8,11 @@
 // second transaction and whether any Jupiter co-signer is required.
 
 import "dotenv/config";
-import { readFileSync, existsSync } from "node:fs";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshInstructionCoder } from "@coral-xyz/anchor";
+import { loadIdl } from "./idl.js";
 
 const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
-const IDL_PATH = "src/idl/perpetuals-onchain.json";
 
 async function main() {
   const signature = process.argv[2];
@@ -21,9 +20,8 @@ async function main() {
     console.error("Usage: pnpm decode-deposit <tx-signature>");
     process.exit(1);
   }
-  if (!existsSync(IDL_PATH)) throw new Error(`${IDL_PATH} missing — run \`pnpm fetch-idl\` first.`);
 
-  const idl = JSON.parse(readFileSync(IDL_PATH, "utf8"));
+  const idl = loadIdl();
   const ixCoder = new BorshInstructionCoder(idl);
 
   const rpcUrl = process.env.HELIUS_RPC_URL;
@@ -32,7 +30,7 @@ async function main() {
 
   const tx = await connection.getTransaction(signature, {
     commitment: "confirmed",
-    maxSupportedTransactionVersion: 0,
+    maxSupportedTransactionVersion: 1,
   });
   if (!tx) throw new Error(`Transaction not found: ${signature}`);
 

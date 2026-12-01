@@ -3,12 +3,12 @@
 //   pnpm decode-liquidation <tx-signature>
 
 import "dotenv/config";
-import { readFileSync, existsSync } from "node:fs";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshEventCoder } from "@coral-xyz/anchor";
+import bs58 from "bs58";
+import { loadIdl, decodeSelfCpiEvent } from "./idl.js";
 
 const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
-const IDL_PATH = "src/idl/perpetuals-onchain.json";
 
 async function main() {
   const signature = process.argv[2];
@@ -16,9 +16,8 @@ async function main() {
     console.error("Usage: pnpm decode-liquidation <tx-signature>");
     process.exit(1);
   }
-  if (!existsSync(IDL_PATH)) throw new Error(`${IDL_PATH} missing — run \`pnpm fetch-idl\` first.`);
 
-  const idl = JSON.parse(readFileSync(IDL_PATH, "utf8"));
+  const idl = loadIdl();
   const eventCoder = new BorshEventCoder(idl);
 
   const rpcUrl = process.env.HELIUS_RPC_URL;
@@ -27,7 +26,7 @@ async function main() {
 
   const tx = await connection.getTransaction(signature, {
     commitment: "confirmed",
-    maxSupportedTransactionVersion: 0,
+    maxSupportedTransactionVersion: 1,
   });
   if (!tx) throw new Error(`Transaction not found: ${signature}`);
 
@@ -36,18 +35,39 @@ async function main() {
   mkdirSync("data/raw-tx", { recursive: true });
   writeFileSync(`data/raw-tx/${signature}.json`, JSON.stringify(tx, null, 2));
 
-  const logs = tx.meta?.logMessages ?? [];
   const events: unknown[] = [];
 
-  for (const log of logs) {
+  // 1) Plain "Program data: <base64>" log lines (self-logged events).
+  for (const log of tx.meta?.logMessages ?? []) {
     const prefix = "Program data: ";
     if (!log.startsWith(prefix)) continue;
-    const base64 = log.slice(prefix.length);
     try {
-      const decoded = eventCoder.decode(base64);
+      const decoded = eventCoder.decode(log.slice(prefix.length));
       if (decoded) events.push(decoded);
     } catch {
       // not a CPI event log line we can decode with this IDL; skip
+    }
+  }
+
+  // 2) Self-CPI events emitted via the event-authority PDA (Anchor's emit_cpi!): the event
+  // shows up as an inner instruction whose program id is the Perps program itself. Its data is
+  // a fixed 8-byte Anchor self-CPI tag, then the real event discriminator, then the borsh
+  // payload — see decodeSelfCpiEvent in scripts/idl.ts for how that was confirmed. This is the
+  // "decode inner instructions" path PLAN.md points at (get-perpetuals-events.ts).
+  const innerInstructions = tx.meta?.innerInstructions ?? [];
+  const accountKeys = tx.transaction.message.getAccountKeys({ accountKeysFromLookups: tx.meta?.loadedAddresses });
+  for (const group of innerInstructions) {
+    for (const ix of group.instructions) {
+      const programId = accountKeys.get(ix.programIdIndex);
+      if (!programId?.equals(PERPS_PROGRAM_ID)) continue;
+      if (!("data" in ix)) continue;
+      try {
+        const raw = Buffer.from(bs58.decode((ix as any).data));
+        const decoded = decodeSelfCpiEvent(eventCoder, raw);
+        if (decoded) events.push(decoded);
+      } catch {
+        // not a decodable event-authority CPI; skip
+      }
     }
   }
 
