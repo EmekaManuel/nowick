@@ -25,6 +25,7 @@ export function PriceChart({ points, width = 760, height = 280 }: { points: Char
   const pad = { top: 20, right: 16, bottom: 28, left: 64 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
+  const clampLabelY = (py: number) => Math.min(Math.max(py - 6, pad.top + 10), pad.top + innerH - 4);
 
   const { minMs, maxMs, minPrice, maxPrice } = useMemo(() => {
     const allPrices = points.flatMap((p) => [p.liqPriceUsd, p.priceUsd ?? p.liqPriceUsd]);
@@ -107,11 +108,16 @@ export function PriceChart({ points, width = 760, height = 280 }: { points: Char
       {/* meeting point — where liquidation fired */}
       <circle cx={x(lastPoint.atMs)} cy={y(lastPoint.liqPriceUsd)} r={4} fill={LIQ_COLOR} />
 
-      {/* direct labels instead of a boxed legend, per PLAN.md's minimal design */}
-      <text x={pad.left + 4} y={pad.top + 10} fill={PRICE_COLOR}>
-        price
-      </text>
-      <text x={pad.left + 4} y={pad.top + 24} fill={LIQ_COLOR}>
+      {/* direct labels instead of a boxed legend, per PLAN.md's minimal design — placed at
+          each line's own first point, not a fixed corner, so a label never sits far from the
+          line it names (caught by actually rendering this and looking at it: a 2-point chart
+          with lines starting far apart put "liquidation price" nowhere near its line). */}
+      {points[0]?.priceUsd != null && (
+        <text x={pad.left + 6} y={clampLabelY(y(points[0].priceUsd))} fill={PRICE_COLOR}>
+          price
+        </text>
+      )}
+      <text x={pad.left + 6} y={clampLabelY(y(points[0].liqPriceUsd)) + (points[0]?.priceUsd != null && Math.abs(y(points[0].priceUsd) - y(points[0].liqPriceUsd)) < 14 ? 14 : 0)} fill={LIQ_COLOR}>
         liquidation price
       </text>
 
