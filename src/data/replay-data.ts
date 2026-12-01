@@ -35,6 +35,17 @@ export interface ReplayData {
   counterfactualTopUpUsd: number;
 }
 
+/**
+ * raw_event numbers were stored as hex strings by older indexer runs (BN.toJSON() bug, fixed in
+ * git 'Fix BN-to-JSON serialization'), decimal by newer ones. A current-era unix timestamp is
+ * exactly 10 digits in decimal and 8 chars in hex, so length tells them apart unambiguously.
+ */
+function parseUnixSecondsMs(v: unknown): number | null {
+  if (typeof v !== "string" || v.length === 0) return null;
+  const seconds = v.length === 10 && /^\d+$/.test(v) ? Number(v) : parseInt(v, 16);
+  return Number.isFinite(seconds) && seconds > 1_500_000_000 ? seconds * 1000 : null;
+}
+
 function toBigInt(v: string | number | null): bigint {
   if (v == null) return 0n;
   return BigInt(Math.round(Number(v)));
@@ -55,10 +66,13 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
     [positionPubkey]
   );
 
-  const events: PositionEvent[] = allEvents.map(rowToPositionEvent);
-  const openEvent = events.find((e) => e.eventType === "IncreasePositionEvent" || e.eventType === "InstantIncreasePositionEvent");
-  const openedAtMs = openEvent?.blockTimeMs ?? events[0]?.blockTimeMs ?? Number(liqRow.block_time);
   const liquidatedAtMs = new Date(liqRow.block_time).getTime();
+  // A Position account is reused across many open/close cycles (docs/CHAIN.md phase 0d), so only
+  // events at or before THIS liquidation belong to it, and "the first increase event ever seen for
+  // this key" is not this trade's open. The liquidation event itself carries positionOpenTime — the
+  // open of the current cycle.
+  const events: PositionEvent[] = allEvents.map(rowToPositionEvent).filter((e) => e.blockTimeMs <= liquidatedAtMs);
+  const openedAtMs = parseUnixSecondsMs(liqRow.raw_event?.positionOpenTime) ?? events[0]?.blockTimeMs ?? liquidatedAtMs;
 
   const sizeUsd = toBigInt(liqRow.size_usd);
   const entry = toBigInt(liqRow.entry_price_usd);

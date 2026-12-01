@@ -1,5 +1,6 @@
 import { getReplayData } from "../../../src/data/replay-data";
-import { PriceChart, type ChartPoint } from "../../components/PriceChart";
+import { PriceChart } from "../../components/PriceChart";
+import { toChartPoints } from "../../components/chart-points";
 
 function truncate(address: string): string {
   return address.length > 10 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
@@ -20,15 +21,7 @@ export default async function ReplayPage({ params }: { params: Promise<{ identif
     );
   }
 
-  const chartPoints: ChartPoint[] = data.liqPricePath.map((p, i) => {
-    const feePoint = data.feePath[i];
-    return {
-      atMs: p.atMs,
-      liqPriceUsd: p.liqPriceUsd,
-      priceUsd: i === 0 ? data.entryPriceUsd : i === data.liqPricePath.length - 1 ? data.triggerPriceUsd : null,
-      exact: p.exact && feePoint.exact,
-    };
-  });
+  const chartPoints = toChartPoints(data);
 
   return (
     <main className="wrap">

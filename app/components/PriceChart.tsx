@@ -70,9 +70,12 @@ export function PriceChart({ points, width = 760, height = 280 }: { points: Char
   const hovered = hoverIdx != null ? points[hoverIdx] : null;
 
   function handleMove(evt: React.PointerEvent<SVGRectElement>) {
+    // currentTarget is the transparent plot-area <rect>, so its bounding box already starts at
+    // the plot's left edge — the fraction across it maps straight onto the time axis, at any
+    // rendered size (the svg scales via viewBox).
     const rect = evt.currentTarget.getBoundingClientRect();
-    const px = evt.clientX - rect.left;
-    const ms = minMs + ((px - pad.left) / innerW) * (maxMs - minMs);
+    const frac = Math.min(1, Math.max(0, (evt.clientX - rect.left) / rect.width));
+    const ms = minMs + frac * (maxMs - minMs);
     let closest = 0;
     let closestDist = Infinity;
     points.forEach((p, i) => {
@@ -89,9 +92,9 @@ export function PriceChart({ points, width = 760, height = 280 }: { points: Char
 
   return (
     <svg
-      width={width}
-      height={height}
-      style={{ userSelect: "none", fontFamily: "var(--font-mono, monospace)", fontSize: 12 }}
+      viewBox={`0 0 ${width} ${height}`}
+      width="100%"
+      style={{ display: "block", height: "auto", maxWidth: width, userSelect: "none", fontFamily: "var(--font-mono, monospace)", fontSize: 12 }}
       role="img"
       aria-label="Price and liquidation price over time"
     >
