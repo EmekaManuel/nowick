@@ -6,23 +6,14 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
 import { loadIdl } from "../chain/idl.js";
+import { CUSTODY_TO_ASSET } from "../chain/custodies.js";
+import { RATE_POWER, BPS_POWER } from "../chain/constants.js";
 import { pool } from "./db.js";
 import { buildBorrowFeePath, type FeePathPoint } from "../engine/borrow-fee-path.js";
 import { buildLiqPricePath, type LiqPricePathPoint } from "../engine/price-path.js";
 import { maxLossUsd, baseCloseFeeUsd } from "../engine/liquidation-math.js";
 import { buildLedger, smallestSurvivingTopUp, buildSummaryLine, type Ledger } from "../engine/replay.js";
 import type { PositionEvent, CustodySnapshot, Side } from "../engine/types.js";
-
-// Confirmed custody pubkeys for the three trading assets — docs/CHAIN.md
-// "Recorder running + custody pubkeys identified".
-const CUSTODY_TO_ASSET: Record<string, string> = {
-  "5Pv3gM9JrFFH883SWAhvJC9RPYmo8UNxuFtv5bMMALkm": "BTC",
-  "7xS2gz2bTp3fwCC7knJvUWTEU9Tycczu6VhJYKgi1wdz": "SOL",
-  AQCGyheWPLeo6Qp9WpYS9m3Qj479t7R636N9ey1rEjEn: "ETH",
-};
-
-const RATE_POWER = 1_000_000_000n; // confirmed in docs/CHAIN.md formula reproduction
-const BPS_POWER = 10_000n;
 
 export interface ReplayData {
   positionPubkey: string;
