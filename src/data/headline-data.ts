@@ -1,12 +1,8 @@
 import { pool } from "./db.js";
 import { CUSTODY_TO_ASSET } from "../chain/custodies.js";
 
-// positionOpenTime lives in raw_event: older indexer rows stored it as an 8-char hex string (the
-// BN.toJSON() bug, fixed since), newer rows as a 10-digit decimal. See replay-data.ts.
-const OPEN_TIME_SQL = `
-  CASE WHEN length(raw_event->>'positionOpenTime') = 10
-       THEN (raw_event->>'positionOpenTime')::bigint
-       ELSE ('x' || lpad(raw_event->>'positionOpenTime', 8, '0'))::bit(32)::bigint END`;
+// position_open_time is the open of the current trade cycle (typed column; see db/schema.sql).
+const OPEN_TIME_SQL = `extract(epoch FROM position_open_time)`;
 
 export interface HeadlineStat {
   totalLiquidations: number;

@@ -91,3 +91,24 @@ CREATE TABLE IF NOT EXISTS telegram_state (
   value      TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ---- Hosting migration (idempotent; safe to re-run) ----
+-- raw_* columns are debugging backups nothing reads; hosted deployments don't store them.
+ALTER TABLE position_events ALTER COLUMN raw_event DROP NOT NULL;
+ALTER TABLE custody_snapshots ALTER COLUMN raw_account DROP NOT NULL;
+
+-- The open time of the *current* trade cycle (a Position account is reused across cycles, so this
+-- can't be inferred from event history). Previously only reachable via raw_event, whose encoding
+-- differs by indexer version (hex vs decimal) — now a typed column.
+ALTER TABLE position_events ADD COLUMN IF NOT EXISTS position_open_time TIMESTAMPTZ;
+
+UPDATE position_events
+SET position_open_time = to_timestamp(
+  CASE WHEN length(raw_event->>'positionOpenTime') = 10
+       THEN (raw_event->>'positionOpenTime')::bigint
+       ELSE ('x' || lpad(raw_event->>'positionOpenTime', 8, '0'))::bit(32)::bigint END)
+WHERE position_open_time IS NULL
+  AND raw_event IS NOT NULL
+  AND raw_event->>'positionOpenTime' IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_custody_snapshots_taken_at ON custody_snapshots (taken_at);

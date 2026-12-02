@@ -21,7 +21,10 @@
     "test-save-quote": "tsx scripts/test-save-quote.ts",
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "worker": "tsx scripts/worker.ts",
+    "index-forward": "tsx scripts/index-forward.ts",
+    "telegram-webhook": "tsx scripts/telegram-webhook.ts"
   },
   "dependencies": {
     "@coral-xyz/anchor": "^0.30.1",

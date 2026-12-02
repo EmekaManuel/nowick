@@ -1,0 +1,38 @@
+# Free replacement for the three always-on local processes (recorder, indexer, alert loop).
+# Each run loops for ~4 minutes doing one pass per minute; runs are chained back to back.
+# Free and unlimited on a PUBLIC repo (private repos only get 2,000 minutes/month).
+# Note: GitHub pauses scheduled workflows after 60 days without repo activity.
+name: worker
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+# Never run two at once (they'd fight over the indexer cursor); a waiting run just starts next.
+concurrency:
+  group: worker
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm worker -- --seconds 240
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          HELIUS_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          BASE_URL: ${{ secrets.BASE_URL }}
+          STORE_ONLY_LIQUIDATIONS: "1"

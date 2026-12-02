@@ -7,3 +7,4 @@ data/raw-tx/
 .next/
 next-env.d.ts
 tsconfig.tsbuildinfo
+.next-build/
