@@ -37,6 +37,13 @@ It copies only the liquidation events (the only rows any page reads), the last 1
 snapshots, the indexer cursors and your Telegram subscriptions, and strips the raw JSON backups —
 about 14 MB for ~5.5k liquidations. Re-running is safe.
 
+**When `db/schema.sql` changes**, apply it to the hosted database **before** deploying the code that
+needs it (it is safe to re-run):
+
+```bash
+DATABASE_URL="$(grep '^HOSTED_SESSION_URL=' .env | cut -d= -f2-)" pnpm db:migrate
+```
+
 ## 3. Vercel
 
 Import the GitHub repo (Framework: Next.js, no overrides). Environment variables:

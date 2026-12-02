@@ -8,7 +8,7 @@
 
 [![Network](https://img.shields.io/badge/Network-Solana_Mainnet-black?logo=solana)](https://solscan.io/account/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu)
 [![Markets](https://img.shields.io/badge/Markets-SOL_%7C_ETH_%7C_BTC-blue)](#what-it-does)
-[![Tests](https://img.shields.io/badge/Tests-30_passing-success)](src)
+[![Tests](https://img.shields.io/badge/Tests-36_passing-success)](src)
 [![Web](https://img.shields.io/badge/Web-nowick.vercel.app-black?logo=vercel)](https://nowick.vercel.app)
 [![Telegram](https://img.shields.io/badge/Telegram-@NowickSolanaBot-26A5E4?logo=telegram&logoColor=white)](https://t.me/NowickSolanaBot)
 
@@ -33,8 +33,10 @@ Afterwards, the trader is left asking why a position vanished when the price bar
 ### The Solution: Replay, Watch, Save
 
 - **Replay.** Paste a liquidated position or transaction. See the liquidation price against the market and a ledger of where every dollar of collateral went: fees versus price move.
-- **Watch.** Paste a wallet. See each open position's hours left before borrow fees alone bring the liquidation price to the market, with a range from recent rates.
-- **Save.** A Telegram alert states the hours left and the top-up needed, and links to a page that builds one transaction: add collateral to your own position. You sign it in your own wallet.
+- **Watch.** Paste a wallet. See how far the price is from each position's liquidation price, and the hours left before borrow fees alone would close that gap.
+- **Save.** A Telegram warning states the distance or the hours left and the top-up needed, and links to a page that builds one transaction: add collateral to your own position. You sign it in your own wallet.
+
+Two warnings, checked every minute: **price** (the market is within your distance of the liquidation price, 0.5% by default, repeated hourly or sooner if the gap halves) and **fees** (borrow fees alone leave fewer hours than your threshold). On high leverage the price warning is the one that fires; borrow fees take days or weeks.
 
 ---
 
@@ -60,14 +62,14 @@ Measured from indexed on-chain liquidation events, 7-day window, read from the l
 | :--- | :--- |
 | [`/`](https://nowick.vercel.app) | Live statistics, a real example chart and recent liquidations |
 | `/replay/<position or signature>` | Summary line, price and liquidation-price chart, collateral ledger, smallest surviving top-up, share image |
-| `/watch/<wallet>` | Open positions with leverage, liquidation price, hours left and a suggested top-up |
+| `/watch/<wallet>` | Open positions with leverage, liquidation price, distance from it, hours left and a suggested top-up |
 | `/save/<position>` | Quote, plain-words description, liquidation price before and after, wallet signature |
 | `/api/actions/save/<position>` | Solana Actions endpoint that checks the wallet and hands off to the Save page (mapped in `/actions.json`) |
 
 ### Telegram
 
 ```
-/watch <wallet> [threshold hours, default 6] [max top-up $, default 50]
+/watch <wallet> [fee warning hours, default 6] [max top-up $, default 50] [price warning %, default 0.5, 0 = off]
 /stop <wallet>
 /list
 ```
@@ -100,7 +102,8 @@ liqPrice = entry ∓ |collateral − maxLoss| × entry / size     (− long, + s
 - **Estimated:** the path where no snapshot exists. It is drawn dashed and anchored to the on-chain fee total.
 - **Approximate:** the market price line usually has only the entry and trigger points. Recorded prices come from Jupiter's market API, not its on-chain oracle.
 - **Assumed:** Replay's line uses the closing fee and price impact charged at liquidation for the whole stretch, so it moves only with borrow fees.
-- **Projected:** hours left assumes the current borrow rate continues.
+- **Projected:** hours left assumes the borrow rate of the past hour continues and the price holds still.
+- **Live:** the price warning uses Jupiter's current mark and liquidation price. It is checked once a minute, so a fast move can liquidate before a message arrives.
 
 ---
 

@@ -1,4 +1,7 @@
-import { getWatchData } from "../../../src/data/watch-data";
+import { getWatchData, type WatchPosition } from "../../../src/data/watch-data";
+import { distanceToLiquidationPct } from "../../../src/engine/price-alert";
+
+const distance = (p: WatchPosition) => distanceToLiquidationPct(p.liquidationPriceUsd, p.markPriceUsd, p.side);
 
 function truncate(address: string): string {
   return address.length > 10 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
@@ -63,6 +66,9 @@ export default async function WatchPage({ params }: { params: Promise<{ wallet: 
                 <div className="mono" style={{ fontSize: 13, color: "var(--muted)", marginTop: 2 }}>
                   liq ${p.liquidationPriceUsd.toFixed(4)} · mark ${p.markPriceUsd.toFixed(4)}
                 </div>
+                <div className="mono" style={{ fontSize: 13, marginTop: 2, color: distance(p) < 0.5 ? "var(--alarm)" : "var(--muted)" }}>
+                  price {Math.max(distance(p), 0).toFixed(2)}% from liquidation
+                </div>
               </div>
 
               <div style={{ textAlign: "right" }}>
@@ -89,7 +95,7 @@ export default async function WatchPage({ params }: { params: Promise<{ wallet: 
       )}
 
       <p style={{ marginTop: 20, fontSize: 13, color: "var(--faint)" }}>
-        Hours left assumes the current borrow rate continues; the range uses the last 7 days&apos; highest and lowest rates (less if the recorder hasn&apos;t been running that long yet).
+        Hours left counts borrow fees only, with the price held still; a price move can liquidate far sooner. It assumes the current borrow rate continues; the range uses the last 7 days&apos; highest and lowest rates (less if the recorder hasn&apos;t been running that long yet).
       </p>
     </main>
   );

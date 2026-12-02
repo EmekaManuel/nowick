@@ -42,7 +42,7 @@ else
 fi
 
 echo "==> indexer cursors + Telegram subscriptions"
-for t in "indexer_state:key, value" "watch_subscriptions:chat_id, wallet_address, threshold_hours, max_topup_usd" "alert_log:chat_id, position_pubkey, last_alerted_at"; do
+for t in "indexer_state:key, value" "watch_subscriptions:chat_id, wallet_address, threshold_hours, max_topup_usd, distance_pct" "alert_log:chat_id, position_pubkey, last_alerted_at"; do
   table="${t%%:*}"; cols="${t#*:}"
   if [ "$(psql "$HOSTED_URL" -tA -c "SELECT count(*) FROM $table")" = "0" ]; then
     psql "$LOCAL_URL" -v ON_ERROR_STOP=1 -q -c "\\copy (SELECT $cols FROM $table) TO STDOUT WITH (FORMAT csv)" \

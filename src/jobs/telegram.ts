@@ -33,6 +33,9 @@ function isValidSolanaAddress(s: string): boolean {
 
 const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
 
+const DEFAULT_DISTANCE_PCT = 0.5; // matches the column default in db/schema.sql
+const USAGE = "Usage: /watch <wallet address> [fee warning hours] [max top-up $] [price warning %]";
+
 export async function handleCommand(chatId: number, text: string) {
   const [rawCmd, ...args] = text.trim().split(/\s+/);
   const cmd = rawCmd.split("@")[0]; // "/watch@NowickSolanaBot" in group chats
@@ -40,8 +43,8 @@ export async function handleCommand(chatId: number, text: string) {
   if (cmd === "/start") {
     await sendMessage(
       chatId,
-      "No Wick watches your Jupiter Perps positions and alerts you before borrow fees reach your liquidation price.\n\n" +
-        "/watch <wallet> [threshold hours, default 6] [max top-up $, default 50]\n" +
+      "No Wick watches your Jupiter Perps positions and warns you when the price gets close to your liquidation price, or when borrow fees alone are about to reach it.\n\n" +
+        `/watch <wallet> [fee warning hours, default 6] [max top-up $, default 50] [price warning %, default ${DEFAULT_DISTANCE_PCT}, 0 = off]\n` +
         "/stop <wallet>\n" +
         "/list\n\n" +
         "No Wick never holds your funds. You sign every transaction yourself. Not financial advice."
@@ -52,22 +55,28 @@ export async function handleCommand(chatId: number, text: string) {
   if (cmd === "/watch") {
     const wallet = args[0];
     if (!wallet || !isValidSolanaAddress(wallet)) {
-      await sendMessage(chatId, "Usage: /watch <wallet address> [threshold hours] [max top-up $]");
+      await sendMessage(chatId, USAGE);
       return;
     }
     const thresholdHours = args[1] ? Number(args[1]) : 6;
     const maxTopupUsd = args[2] ? Number(args[2]) : 50;
+    const distancePct = args[3] ? Number(args[3].replace(/%$/, "")) : DEFAULT_DISTANCE_PCT;
     if (!Number.isFinite(thresholdHours) || thresholdHours <= 0 || !Number.isFinite(maxTopupUsd) || maxTopupUsd <= 0) {
-      await sendMessage(chatId, "Threshold hours and max top-up must be positive numbers. Usage: /watch <wallet address> [threshold hours] [max top-up $]");
+      await sendMessage(chatId, `Hours and max top-up must be positive numbers. ${USAGE}`);
+      return;
+    }
+    if (!Number.isFinite(distancePct) || distancePct < 0 || distancePct > 20) {
+      await sendMessage(chatId, `The price warning is a percentage from 0 (off) to 20. ${USAGE}`);
       return;
     }
     await pool.query(
-      `INSERT INTO watch_subscriptions (chat_id, wallet_address, threshold_hours, max_topup_usd)
-       VALUES ($1,$2,$3,$4)
-       ON CONFLICT (chat_id, wallet_address) DO UPDATE SET threshold_hours = $3, max_topup_usd = $4`,
-      [chatId, wallet, thresholdHours, maxTopupUsd]
+      `INSERT INTO watch_subscriptions (chat_id, wallet_address, threshold_hours, max_topup_usd, distance_pct)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (chat_id, wallet_address) DO UPDATE SET threshold_hours = $3, max_topup_usd = $4, distance_pct = $5`,
+      [chatId, wallet, thresholdHours, maxTopupUsd, distancePct]
     );
-    await sendMessage(chatId, `Watching ${short(wallet)}. I'll alert you here when a position has fewer than ${thresholdHours}h left, with a top-up capped at $${maxTopupUsd}.`);
+    const price = distancePct > 0 ? `when the price is within ${distancePct}% of a liquidation price, or ` : "";
+    await sendMessage(chatId, `Watching ${short(wallet)}. I'll warn you here ${price}when borrow fees leave fewer than ${thresholdHours}h. Top-ups capped at $${maxTopupUsd}.`);
     return;
   }
 
@@ -83,12 +92,12 @@ export async function handleCommand(chatId: number, text: string) {
   }
 
   if (cmd === "/list") {
-    const { rows } = await pool.query(`SELECT wallet_address, threshold_hours, max_topup_usd FROM watch_subscriptions WHERE chat_id = $1`, [chatId]);
+    const { rows } = await pool.query(`SELECT wallet_address, threshold_hours, max_topup_usd, distance_pct FROM watch_subscriptions WHERE chat_id = $1`, [chatId]);
     if (rows.length === 0) {
       await sendMessage(chatId, "Not watching any wallets yet. /watch <wallet address> to start.");
       return;
     }
-    await sendMessage(chatId, rows.map((r: any) => `${short(r.wallet_address)} — alert under ${r.threshold_hours}h, top-up capped at $${r.max_topup_usd}`).join("\n"));
+    await sendMessage(chatId, rows.map((r: any) => `${short(r.wallet_address)}: price warning ${Number(r.distance_pct) > 0 ? `within ${r.distance_pct}%` : "off"}, fee warning under ${r.threshold_hours}h, top-up capped at $${r.max_topup_usd}`).join("\n"));
     return;
   }
 

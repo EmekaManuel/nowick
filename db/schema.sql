@@ -112,3 +112,15 @@ WHERE position_open_time IS NULL
   AND raw_event->>'positionOpenTime' IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_custody_snapshots_taken_at ON custody_snapshots (taken_at);
+
+-- ---- Price-distance alerts ----
+-- Warn when the market is within this percentage of the liquidation price; 0 turns it off.
+ALTER TABLE watch_subscriptions ADD COLUMN IF NOT EXISTS distance_pct NUMERIC NOT NULL DEFAULT 0.5;
+
+CREATE TABLE IF NOT EXISTS price_alert_log (
+  chat_id          BIGINT NOT NULL,
+  position_pubkey  TEXT NOT NULL,
+  distance_pct     NUMERIC NOT NULL,
+  last_alerted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (chat_id, position_pubkey)
+);

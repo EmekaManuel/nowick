@@ -47,7 +47,7 @@ export default async function HomePage() {
               Jupiter Perps doesn&apos;t send margin calls. <em>We do.</em>
             </h1>
             <p className="lede" style={{ marginTop: 28 }}>
-              Replay how a liquidation really happened. Watch your open positions. Add collateral in one tap before the next one fires — signed in your own wallet, never ours.
+              Replay how a liquidation really happened. Watch your open positions and get a Telegram warning when the price closes in. Add collateral from the message, signed in your own wallet, never ours.
             </p>
             <HeroActions />
           </div>
@@ -148,7 +148,7 @@ export default async function HomePage() {
               <p>
                 Two things move you toward liquidation: price, and fees. A borrow fee comes out of your collateral every hour; opening, closing and liquidation fees come out when they happen. Each dollar of fee moves your liquidation price toward the market by <span className="mono">entry ÷ size</span> dollars — exactly as far as a dollar of added collateral moves it back.
               </p>
-              <p style={{ marginTop: 12 }}>At high leverage that distance is tiny, which is why most liquidations here happened on small moves. Borrow fees are the slow part, and the part No Wick tracks hour by hour.</p>
+              <p style={{ marginTop: 12 }}>At high leverage that distance is tiny, which is why most liquidations here happened on small moves. So No Wick warns on both: when the price comes within your distance of the liquidation price, checked every minute, and when borrow fees alone are about to close the gap.</p>
             </div>
             <div className="col">
               <h2 className="serif" style={{ fontSize: 30, letterSpacing: "-0.02em", fontWeight: 400, marginBottom: 14 }}>

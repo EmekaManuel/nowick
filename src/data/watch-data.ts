@@ -22,6 +22,8 @@ export interface WatchPosition {
   collateralUsd: number;
   liquidationPriceUsd: number;
   markPriceUsd: number;
+  /** Dollars the liquidation price moves per dollar of collateral (entry / size). */
+  pricePerDollar: number;
   hoursLeft: number | null;
   hoursLeftRange: { min: number; max: number } | null;
   topUpForTargetUsd: number;
@@ -88,6 +90,7 @@ export async function getWatchData(walletAddress: string): Promise<WatchPosition
       collateralUsd,
       liquidationPriceUsd,
       markPriceUsd,
+      pricePerDollar,
       hoursLeft,
       hoursLeftRange,
       topUpForTargetUsd,
