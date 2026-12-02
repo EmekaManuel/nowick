@@ -16,6 +16,19 @@ test("hourlyRatesFromSnapshots computes dollars/hour for a simple two-point wind
   assert.ok(Math.abs(rates[0].usdPerHour - 1) < 1e-9);
 });
 
+test("a counter that advances in lumps still reads as a steady rate", () => {
+  // Minute snapshots; the counter only moves every 7th minute, by seven minutes' worth.
+  const snapshots = Array.from({ length: 181 }, (_, m) => ({ takenAtMs: m * 60_000, cumulativeInterestRate: BigInt(Math.floor(m / 7) * 7 * 1000), oraclePriceUsd: null }));
+  const range = rateRange(hourlyRatesFromSnapshots(snapshots, 1_000_000_000n, RATE_POWER))!;
+  const trueRate = (1000 * 60) / 1e6; // dollars per hour on $1000
+  for (const value of [range.current, range.min, range.max]) assert.ok(Math.abs(value - trueRate) / trueRate < 0.15, `${value} vs ${trueRate}`);
+});
+
+test("no rate from less than half an hour of history", () => {
+  const snapshots = [0, 10, 20].map((m) => ({ takenAtMs: m * 60_000, cumulativeInterestRate: BigInt(m * 1000), oraclePriceUsd: null }));
+  assert.deepEqual(hourlyRatesFromSnapshots(snapshots, 1_000_000_000n, RATE_POWER), []);
+});
+
 test("rateRange reports current as the latest rate, and min/max across the window", () => {
   const rates = [
     { usdPerHour: 0.5, atMs: 1 },

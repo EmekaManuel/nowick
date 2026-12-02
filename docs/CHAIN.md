@@ -142,3 +142,9 @@ position, and each figure is the fee settled at that event.
 - **Claim:** The borrow rate that applies to a position is that of `Position.collateralCustody`: the market custody for longs, USDC or USDT for shorts.
 - **Evidence:** BTC short with USDC collateral: Jupiter reports `borrowFeesUsd` 4075; the USDC custody's rate gives 4047 moments earlier, the BTC custody's gives hundreds of dollars. Fixed in Watch (and so alerts), Save and the Replay fee path on 2 Dec. The 1 Dec "SOL short, ~16 days of hours-left" figure was computed with the wrong custody.
 - **Verified:** yes.
+
+## Borrow rate needs an hour
+- **Claim:** `Custody.fundingRateState.cumulativeInterestRate` advances only when the custody is updated on-chain, so a rate taken between recorder snapshots a minute apart is not usable.
+- **Evidence:** hosted snapshots 12:05–13:40 UTC, 2 Dec, in rate units per hour. BTC: 1-minute pairs min 0, median 16,146, max 74,022 (27 of 93 zero); 60-minute spans 15,453–17,081. ETH: 75 of 93 1-minute pairs zero; 60-minute spans 10,935–14,573. USDC: 0–44,775 against 6,452–6,681.
+- **Consequence:** hours-left, its range and the top-up now use rates over a 60-minute span (`src/engine/borrow-rate.ts`). Earlier hours-left figures and the 10:15 alert on 2 Dec were affected.
+- **Verified:** yes.
