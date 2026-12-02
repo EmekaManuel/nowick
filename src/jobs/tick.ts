@@ -5,8 +5,8 @@ import { alertsOnce } from "./alerts.js";
 import { indexForwardOnce } from "./indexer.js";
 import { pruneSnapshots, recordOnce } from "./recorder.js";
 
-// Parsing transactions is nearly all of the Helius bill (100 credits per batch of up to 100). The
-// program sees about 23 a minute, so indexing every minute would pay for mostly empty batches.
+// Parsing is billed per batch of up to 100 transactions. The program sees about 23 a minute, so
+// indexing every minute would pay for mostly empty batches.
 const INDEX_EVERY_MINUTES = 10;
 const LEASE_KEY = "tick_lease";
 const LEASE_SECONDS = 90; // longer than a tick can run, so a crashed one frees itself

@@ -37,20 +37,38 @@ export async function setState(key: string, value: string | null) {
   );
 }
 
-/** One Helius bulk call for up to 100 signatures (vs one RPC call per transaction). */
-export async function fetchParsedTxs(signatures: string[]): Promise<any[]> {
+export interface ParsedTx {
+  signature: string;
+  slot: number;
+  timestamp: number;
+  /** Top-level and inner instructions in execution order; empty if the transaction failed. */
+  instructions: { programId: string; data: string }[];
+}
+
+/** One Helius Parsed Events call for up to 100 signatures: 10 credits, against 100 for the Enhanced
+ * Transactions API it replaced (the two gave identical position events on 100 transactions).
+ * Transactions Helius could not parse are left out of the result. */
+export async function fetchParsedTxs(signatures: string[]): Promise<ParsedTx[]> {
   const res = await withRetry(() =>
-    fetch(`https://api.helius.xyz/v0/transactions?api-key=${process.env.HELIUS_API_KEY}`, {
+    fetch(`https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key=${process.env.HELIUS_API_KEY}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ transactions: signatures }),
       signal: AbortSignal.timeout(30_000),
     }).then((r) => {
-      if (!r.ok) throw new Error(`Helius bulk fetch failed: ${r.status}`);
+      if (!r.ok) throw new Error(`Helius parse failed: ${r.status}`);
       return r;
     })
   );
-  return res.json();
+  const results: any[] = await res.json();
+  const parsed = results.filter((r) => r.parserStatus === "OK" && r.parsed);
+  if (parsed.length < signatures.length) console.warn(`[helius] ${signatures.length - parsed.length} of ${signatures.length} transactions not parsed`);
+  return parsed.map((r) => ({
+    signature: r.signature,
+    slot: r.parsed.slot,
+    timestamp: r.parsed.blockTime,
+    instructions: r.parsed.transactionStatus === "OK" ? r.parsed.instructions.map((ix: any) => ({ programId: ix.programId, data: ix.rawData })) : [],
+  }));
 }
 
 export interface InsertResult {
@@ -62,20 +80,15 @@ export interface InsertResult {
 export function decodeEventsFromTx(tx: any): { name: string; data: any }[] {
   const { eventCoder } = deps();
   const found: { name: string; data: any }[] = [];
-  const walk = (instructions: any[]) => {
-    for (const ix of instructions ?? []) {
-      if (ix.programId === PERPS_PROGRAM_ID_STR && ix.data) {
-        try {
-          const decoded = decodeSelfCpiEvent(eventCoder, Buffer.from(bs58.decode(ix.data)));
-          if (decoded && RELEVANT_EVENTS.has(decoded.name)) found.push(decoded);
-        } catch {
-          /* not decodable with this IDL; skip */
-        }
-      }
-      if (ix.innerInstructions?.length) walk(ix.innerInstructions);
+  for (const ix of tx?.instructions ?? []) {
+    if (ix.programId !== PERPS_PROGRAM_ID_STR || !ix.data) continue;
+    try {
+      const decoded = decodeSelfCpiEvent(eventCoder, Buffer.from(bs58.decode(ix.data)));
+      if (decoded && RELEVANT_EVENTS.has(decoded.name)) found.push(decoded);
+    } catch {
+      /* not decodable with this IDL; skip */
     }
-  };
-  walk(tx?.instructions);
+  }
   return found;
 }
 
@@ -198,8 +211,8 @@ export async function indexForwardOnce(budgetMs: number): Promise<ForwardResult>
       await setState(FWD_PENDING, pendingNewest);
     }
 
-    const txs = await fetchParsedTxs(sigs.map((s) => s.signature));
-    const r = await insertEventsFromTxs(txs);
+    const succeeded = sigs.filter((s) => !s.err).map((s) => s.signature); // failed ones emit nothing worth paying for
+    const r = await insertEventsFromTxs(succeeded.length ? await fetchParsedTxs(succeeded) : []);
     out.batches++;
     out.events += r.events;
     out.liquidations += r.liquidations;

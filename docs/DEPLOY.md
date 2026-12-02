@@ -92,13 +92,13 @@ second alert loop would double-send. To go back to local polling: `pnpm telegram
 
 - `/` shows the live stat and recent liquidations; `/replay/<a liquidation signature>` renders.
 - Message the bot `/start`, `/watch <wallet>` — instant replies (served by the Vercel webhook).
-- Supabase → Table editor → `custody_snapshots` gains 6 rows a minute.
+- Supabase → Table editor → `custody_snapshots` gains 5 rows a minute.
 
 ## Known limits
 
-- **Helius credits.** The free plan has 1M a month. A tick costs about 11 a minute, and indexing about
-  100 per 100 program transactions (23 a minute measured on 2 Dec): roughly 60k a day, so about 16 days.
-  Replay views cost about 100 each. Watch the Helius dashboard.
+- **Helius credits.** The free plan has 1M a month. Estimated from published prices: snapshots 1 a
+  minute (about 1.4k a day), indexing every 10 minutes about 4.8k a day at the 23 transactions a minute
+  measured on 2 Dec. About 6k a day in all. A Replay view costs about 15. Check the Helius dashboard.
 - **One scheduler, no redundancy.** If it stops, alerts stop. Gaps in the fee path are drawn as
   *estimated* rather than filled with invented data.
 - Free tiers change — Supabase 500 MB / pauses after ~1 week of no activity (the worker prevents that);

@@ -1,14 +1,14 @@
-// One recorder tick: snapshot every JLP custody account on the Jupiter Perps program (discovered
-// on-chain via the Custody discriminator, never hardcoded — docs/CHAIN.md) plus a market price
-// for the three trading assets. Called every 60s by scripts/recorder.ts locally and by
-// scripts/worker.ts in the hosted GitHub Actions run.
+// One recorder tick: snapshot the five custody accounts No Wick uses (SOL, BTC, ETH, USDC, USDT;
+// pubkeys discovered on-chain, docs/CHAIN.md) plus a market price for the three trading assets.
+// Reading them by key costs 1 Helius credit; searching the program for them cost 11.
 import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
 import { pool } from "../data/db.js";
 import { loadIdl, jsonSafe } from "../chain/idl.js";
+import { CUSTODY_TO_TOKEN } from "../chain/custodies.js";
 import { STORE_RAW, withRetry } from "./util.js";
 
-const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
+const CUSTODIES = Object.keys(CUSTODY_TO_TOKEN).map((key) => new PublicKey(key));
 
 // Trading-asset mints. Only these three have a meaningful market price; USDC/USDT/JLP don't.
 const TRADING_ASSET_MINTS = new Set([
@@ -41,41 +41,30 @@ function bnToString(v: unknown): string | null {
   return typeof v === "object" ? (v as any).toString() : String(v);
 }
 
-let cached: { coder: BorshAccountsCoder; discriminator: Buffer; connection: Connection } | null = null;
+let cached: { coder: BorshAccountsCoder; connection: Connection } | null = null;
 function deps() {
   if (!cached) {
     const idl = loadIdl();
     if (!idl.accounts?.find((a: any) => a.name === "Custody")) {
       throw new Error('IDL has no "Custody" account type — layout differs from what PLAN.md assumed.');
     }
-    const coder = new BorshAccountsCoder(idl);
-    cached = {
-      coder,
-      discriminator: (coder as any).accountDiscriminator("Custody") as Buffer,
-      connection: new Connection(process.env.HELIUS_RPC_URL!, "confirmed"),
-    };
+    cached = { coder: new BorshAccountsCoder(idl), connection: new Connection(process.env.HELIUS_RPC_URL!, "confirmed") };
   }
   return cached;
 }
 
 export async function recordOnce(): Promise<number> {
-  const { coder, discriminator, connection } = deps();
-  const slot = await withRetry(() => connection.getSlot("confirmed"), 3);
-  const accounts = await withRetry(
-    () =>
-      connection.getProgramAccounts(PERPS_PROGRAM_ID, {
-        commitment: "confirmed",
-        filters: [{ memcmp: { offset: 0, bytes: discriminator.toString("base64"), encoding: "base64" } }],
-      }),
-    3
-  );
-  if (accounts.length === 0) {
-    console.warn(`[recorder] slot ${slot}: 0 Custody accounts found — check discriminator/filter.`);
-    return 0;
-  }
+  const { coder, connection } = deps();
+  const { context, value } = await withRetry(() => connection.getMultipleAccountsInfoAndContext(CUSTODIES, "confirmed"), 3);
+  const slot = context.slot;
 
   let recorded = 0;
-  for (const { pubkey, account } of accounts) {
+  for (const [i, account] of value.entries()) {
+    const pubkey = CUSTODIES[i];
+    if (!account) {
+      console.error(`[recorder] custody ${pubkey.toBase58()} not found`);
+      continue;
+    }
     let decoded: any;
     try {
       decoded = coder.decode("Custody", account.data);
