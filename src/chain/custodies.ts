@@ -18,6 +18,10 @@ export const CUSTODY_TO_ASSET: Record<string, string> = {
 
 export const ASSET_TO_CUSTODY: Record<string, string> = Object.fromEntries(Object.entries(CUSTODY_TO_ASSET).map(([custody, asset]) => [asset, custody]));
 
+/** Includes USDC/USDT. Borrow fees accrue on a position's COLLATERAL custody, which for shorts is
+ * one of the stables, not the market's custody. */
+export const TOKEN_TO_CUSTODY: Record<string, string> = Object.fromEntries(Object.entries(CUSTODY_TO_TOKEN).map(([custody, token]) => [token, custody]));
+
 // Mint addresses (NOT custody pubkeys — a distinct address) for Jupiter's own API and for
 // token-decimals lookups. Same values independently confirmed via getParsedAccountInfo
 // (src/chain/constants.ts TOKEN_DECIMALS).

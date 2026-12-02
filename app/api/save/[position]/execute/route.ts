@@ -1,20 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { validateSaveTransactionShape } from "../../../../../src/chain/validate-save-tx";
+import { verifySignedSave } from "../../../../../src/data/save-data";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ position: string }> }) {
   const { position } = await params;
   const body = await req.json().catch(() => ({}));
-  const { signedTxBase64, owner } = body;
+  const { signedTxBase64, rawAmount, cap } = body;
 
-  if (!signedTxBase64 || !owner) {
-    return NextResponse.json({ error: "signedTxBase64 and owner are required" }, { status: 400 });
+  if (typeof signedTxBase64 !== "string" || typeof rawAmount !== "string") {
+    return NextResponse.json({ error: "signedTxBase64 and rawAmount are required" }, { status: 400 });
   }
 
   try {
-    // Re-validate the shape of what we're about to relay, even though it's "the same" tx we
-    // quoted — never trust client input, the client could have swapped in anything before
-    // sending it back for execution.
-    validateSaveTransactionShape(signedTxBase64, position, owner);
+    // Check again what is about to be relayed: the client could send back anything.
+    await verifySignedSave(position, signedTxBase64, rawAmount, typeof cap === "string" ? cap : null);
   } catch (err) {
     return NextResponse.json({ error: `Refusing to relay: ${err instanceof Error ? err.message : err}` }, { status: 400 });
   }

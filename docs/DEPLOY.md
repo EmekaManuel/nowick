@@ -13,7 +13,8 @@ runs chained back to back.
 ## 0. Rotate secrets first
 
 The Telegram token was pasted into a chat. In Telegram: `@BotFather` → `/revoke` → pick the bot → put the
-new token in your local `.env`. `.env` is gitignored; never commit it.
+new token in your local `.env`. `.env` is gitignored; never commit it. The token also signs the Save
+links in alerts, so Vercel and GitHub Actions must hold the same one, and rotating it voids old links.
 
 ## 1. Supabase
 

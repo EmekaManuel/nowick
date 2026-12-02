@@ -8,7 +8,7 @@
 
 [![Network](https://img.shields.io/badge/Network-Solana_Mainnet-black?logo=solana)](https://solscan.io/account/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu)
 [![Markets](https://img.shields.io/badge/Markets-SOL_%7C_ETH_%7C_BTC-blue)](#what-it-does)
-[![Engine Tests](https://img.shields.io/badge/Engine_Tests-17_passing-success)](src/engine)
+[![Tests](https://img.shields.io/badge/Tests-29_passing-success)](src)
 [![Web](https://img.shields.io/badge/Web-nowick.vercel.app-black?logo=vercel)](https://nowick.vercel.app)
 [![Telegram](https://img.shields.io/badge/Telegram-@NowickSolanaBot-26A5E4?logo=telegram&logoColor=white)](https://t.me/NowickSolanaBot)
 
@@ -60,7 +60,7 @@ Measured from indexed on-chain liquidation events, 7-day window, read from the l
 | `/replay/<position or signature>` | Summary line, price and liquidation-price chart, collateral ledger, smallest surviving top-up, share image |
 | `/watch/<wallet>` | Open positions with leverage, liquidation price, hours left and a suggested top-up |
 | `/save/<position>` | Quote, plain-words description, liquidation price before and after, wallet signature |
-| `/api/actions/save/<position>` | Solana Actions GET/POST endpoint for the same deposit |
+| `/api/actions/save/<position>` | Solana Actions GET/POST endpoint for the same deposit (see [Known Limits](#known-limits)) |
 
 ### Telegram
 
@@ -81,8 +81,9 @@ Every layout and formula was checked against mainnet before being relied on. Sou
 | Liquidation-price formula against 279 real liquidations | Median relative error **0.009%**, 90th percentile **0.049%**, worst **0.179%** |
 | Same sample in dollars | 97 within $0.01, 178 within $0.10. Dollar error grows with asset price |
 | Long and short sides | Both reproduced on real events |
-| Collateral deposit | Quote for a real position simulated successfully on mainnet, nothing signed or sent |
-| Borrow fee behaviour | Accumulates from position open; adding collateral does not reset it |
+| Collateral deposit | Quotes for real long and short positions simulated successfully on mainnet, nothing signed or sent |
+| Save's transaction check | Accepts captured real deposits; refuses a changed amount, an added transfer, an unknown program or a different position |
+| Borrow fee behaviour | Accrues on the collateral custody (USDC or USDT for shorts). A deposit collects what is outstanding |
 
 ```
 maxLoss  = size / maxLeverage + positionFee + borrowFee
@@ -149,18 +150,25 @@ flowchart TD
 ## Save Safety Rules
 
 - No Wick never holds funds or private keys.
-- Before showing a transaction, and again before relaying a signed one, the server checks that it has exactly one Jupiter Perps instruction, that the instruction is `instantIncreasePosition` with a size change of zero, and that it names the expected position and owner.
+Before showing a transaction, and again before relaying a signed one, the server checks it instruction by instruction ([validate-save-tx.ts](src/chain/validate-save-tx.ts)):
+
+- Exactly one Jupiter Perps instruction: `instantIncreasePosition`, size change zero, on the expected position, owned by the expected wallet, funded from that wallet's own token account.
+- The deposit inside the transaction equals the amount requested, to the base unit. For SOL collateral the wrapping transfer must match it too.
+- Only the other instructions seen in real Jupiter deposits are allowed: compute budget (priority fee capped at 0.005 SOL), signature verification, Jupiter's oracle update (never with your accounts) and wrapped SOL setup and close. Anything else is refused.
+- Amounts are capped. A link from a Telegram alert is signed and enforces the maximum you set with `/watch`; other entry points have a $10,000 ceiling. The relay check allows 2% for price movement.
 - The quote is simulated against mainnet before it is shown.
 - Jupiter's keeper accounts co-sign; the transaction is completed through Jupiter's own execute endpoint.
 
-**Not yet enforced:** the check does not restrict instructions for other programs in the same transaction, and does not compare the deposit amount inside the transaction with the amount requested. The Save page caps requests at $10,000, not at the user's Telegram maximum. Review the transaction in your wallet before signing.
+Review the transaction in your wallet before signing.
 
 ---
 
 ## Known Limits
 
 - Save has not been signed and sent end to end, and has not been tested on Phantom mobile.
-- The Solana Actions endpoint has not been tested as a blink, and its icon is a placeholder.
+- The Solana Actions endpoint builds the transaction but is unlikely to complete as a blink: the deposit needs Jupiter's keeper signatures, added by Jupiter's execute endpoint, and a blink client submits the transaction itself. It has not been tested as one, and its icon is a placeholder.
+- The alert maximum applies to the alert's link. Opening Save without it uses the $10,000 ceiling.
+- It is not yet verified whether a liquidation event's borrow fee includes fees already collected by earlier deposits, so check the ledger with care for positions that took deposits mid-life.
 - Replay covers only liquidations the indexer has stored.
 - Watch's rate range spans only the recorder history available, at most 14 days on the hosted database.
 - Beta markets and other venues are out of scope, as are opening, closing and resizing trades.
@@ -188,7 +196,7 @@ pnpm telegram-bot        # local long-polling bot
 ### Verify It Yourself
 
 ```bash
-pnpm test                       # engine unit tests, including real-liquidation fixtures
+pnpm test                       # engine and Save-check tests, with real mainnet fixtures
 pnpm test-formula               # formula against every indexed liquidation
 pnpm decode-liquidation <sig>   # decode one liquidation event
 pnpm test-save-quote <position> # quote, check and simulate; signs nothing

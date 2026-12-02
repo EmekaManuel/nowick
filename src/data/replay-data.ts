@@ -85,7 +85,7 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
     `SELECT taken_at, cumulative_interest_rate, oracle_price FROM custody_snapshots
      WHERE custody_pubkey = $1 AND taken_at >= to_timestamp($2/1000.0) AND taken_at <= to_timestamp($3/1000.0)
      ORDER BY taken_at`,
-    [custodyPubkey, openedAtMs, liquidatedAtMs]
+    [await findCollateralCustody(connection, accountsCoder, positionPubkey, side, custodyPubkey), openedAtMs, liquidatedAtMs]
   );
   const snapshots: CustodySnapshot[] = snapshotRows.map((r: any) => ({
     takenAtMs: new Date(r.taken_at).getTime(),
@@ -152,6 +152,22 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
     liqPricePath,
     counterfactualTopUpUsd,
   };
+}
+
+/** The custody whose borrow rate this position paid. The collateral custody is part of the
+ * Position account's identity, so the account still names it after a liquidation. If the account
+ * is gone, a long's is its market custody; a short's is unknown, so no snapshots are used and the
+ * fee path is drawn as estimated. */
+async function findCollateralCustody(
+  connection: Connection,
+  coder: BorshAccountsCoder,
+  positionPubkey: string,
+  side: Side,
+  marketCustody: string
+): Promise<string | null> {
+  const info = await connection.getAccountInfo(new PublicKey(positionPubkey));
+  if (info) return coder.decode("Position", info.data).collateralCustody.toString();
+  return side === 1 ? marketCustody : null;
 }
 
 async function findLiquidationRow(by: { positionPubkey?: string; signature?: string }) {

@@ -16,7 +16,7 @@
     "simulate-api-tx": "tsx scripts/simulate-api-tx.ts",
     "indexer": "tsx scripts/indexer.ts",
     "test-formula": "tsx scripts/test-formula-against-indexed.ts",
-    "test": "node --import tsx/esm --test src/engine/*.test.ts",
+    "test": "node --import tsx/esm --test src/engine/*.test.ts src/chain/*.test.ts",
     "telegram-bot": "tsx scripts/telegram-bot.ts",
     "test-save-quote": "tsx scripts/test-save-quote.ts",
     "dev": "next dev",

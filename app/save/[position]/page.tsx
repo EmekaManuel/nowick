@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
@@ -21,6 +21,9 @@ interface SaveQuote {
   markPriceUsd: number;
   serializedTxBase64: string;
   plainDescription: string;
+  rawAmount: string;
+  maxUsd: number;
+  maxIsFromAlert: boolean;
 }
 
 function truncate(address: string): string {
@@ -32,10 +35,19 @@ export default function SavePage() {
   const { publicKey, signTransaction } = useWallet();
 
   const [amount, setAmount] = useState("10");
+  const [cap, setCap] = useState<string | null>(null);
   const [quote, setQuote] = useState<SaveQuote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{ txid: string } | null>(null);
+
+  // An alert link carries the signed maximum (a) and the suggested amount (usd).
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    setCap(query.get("a"));
+    const usd = Number(query.get("usd"));
+    if (usd > 0) setAmount(String(usd));
+  }, []);
 
   async function getQuote() {
     setError(null);
@@ -45,7 +57,7 @@ export default function SavePage() {
       const res = await fetch(`/api/save/${position}/quote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountUsd: Number(amount) }),
+        body: JSON.stringify({ amountUsd: Number(amount), cap }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed to get a quote");
@@ -73,7 +85,7 @@ export default function SavePage() {
       const res = await fetch(`/api/save/${position}/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ signedTxBase64, owner: quote.owner }),
+        body: JSON.stringify({ signedTxBase64, rawAmount: quote.rawAmount, cap }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Execute failed");
@@ -124,6 +136,7 @@ export default function SavePage() {
                   Liquidation price: ${quote.currentLiquidationPriceUsd.toFixed(4)} → <span style={{ color: "var(--ink)", fontWeight: 650 }}>${quote.newLiquidationPriceUsd.toFixed(4)}</span>
                 </div>
                 <div>Mark price: ${quote.markPriceUsd.toFixed(4)}</div>
+                {quote.maxIsFromAlert && <div>Your alert maximum: ${quote.maxUsd}</div>}
               </div>
 
               {!publicKey ? (

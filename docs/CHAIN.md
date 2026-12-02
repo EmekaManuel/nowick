@@ -111,7 +111,7 @@ Format per entry:
   - **14:14:23** full close (`InstantDecreasePositionEvent`, ~59 min after the last deposit, no deposits in between) → `fundingFeeUsd: 6685` — kept growing the whole time since the last deposit, confirming continuous accrual, not deposit-triggered settlement
   - **14:33:39** fresh re-open of the same Position PDA → `fundingFeeUsd: 0` again — confirms the reset happens at **full open**, not at each deposit
   - Pattern repeats identically two more times in the same position's history.
-- **Conclusion for the engine (phase 2):** a deposit (`sizeUsdDelta=0` increase, i.e. Save's mechanism) does **not** settle/reset accrued borrow fees — fees keep compounding against the position's original `cumulativeInterestSnapshot` from when it was opened. Replay's borrow-fee path must track time since **open**, not since the last deposit.
+- **Conclusion for the engine (phase 2), partly wrong, see "A deposit settles the borrow fee" below:** the event field accumulates from open, so Replay's borrow-fee path tracks time since **open**. The further inference that a deposit leaves the Position account unsettled is false.
 - **Source:** `scripts/diag-funding-history.ts` against real mainnet signature history, 2026-12-01.
 - **Verified:** yes.
 
@@ -121,3 +121,15 @@ Format per entry:
 - **Revised plan, no new dependency needed:** Jupiter's own `GET https://perps-api.jup.ag/v1/market-stats?mint=<mint>` (already proven live and accurate in phase 0c — its BTC price matched our independently-decoded on-chain liquidation price) gives a current price per asset. The recorder now polls it every tick for SOL/ETH/BTC and stores it in `custody_snapshots.oracle_price`, so **exact price history starts accumulating from now (2026-12-01)** — satisfying PLAN.md's own fallback ("if history is hard to get, the recorder also stores oracle prices from 1 Dec") without needing to reverse-engineer the Doves account's on-chain binary layout (which has no public IDL — decoding it blind would violate the "never guess a layout" rule) or get a Pyth key tonight.
 - **Source:** `docs.pyth.network` (via web-fetch), live calls to `perps-api.jup.ag/v1/market-stats`, 2026-12-01.
 - **Verified:** partially — live price source identified and a working, already-proven substitute wired into the recorder; historical (pre-today) backfill via real Pyth data remains open pending an API key decision.
+
+## A deposit settles the borrow fee (corrects the 1 Dec conclusion above)
+- **Claim:** A collateral-only `instantIncreasePosition` collects the outstanding borrow fee from the position's collateral and advances `Position.cumulativeInterestSnapshot` to the current rate. No other fee is charged.
+- **Evidence:** mainnet simulation (nothing signed or sent) with the Position account returned. SOL long `GXKq6mZVuE4PafhkhuYazgnLn7xsTXB4QiZSx98ELpxt`, $2 deposit: collateral 13794.665721 → 13788.713876, which is exactly +2.000030 − 7.951875; logs `Collected fee: 7951875`, `Collateral added in USD: 2000030`; snapshot 1088708791 → 1088729996. BTC short `c9pG9qXCvD4BCFPmswvEnqfUJG2eWMhjY7nX1CELFjB`: collected 0.004235, snapshot advanced.
+- **Consequence:** settling the fee does not move the liquidation price (it leaves collateral and max loss by the same amount). Only the deposit does, by `entry / size` per dollar. The increase quote's `liquidationPriceUsd` differed from this by exactly the collected fee on both positions, so Save does not use it.
+- **Open:** whether a liquidation event's `fundingFeeUsd` includes fees already collected by earlier deposits. If it does, the formula and ledger need checking for positions that took deposits mid-life.
+- **Verified:** yes for settlement (simulation); the open point is not verified.
+
+## Borrow fees accrue on the collateral custody
+- **Claim:** The borrow rate that applies to a position is that of `Position.collateralCustody`: the market custody for longs, USDC or USDT for shorts.
+- **Evidence:** BTC short with USDC collateral: Jupiter reports `borrowFeesUsd` 4075; the USDC custody's rate gives 4047 moments earlier, the BTC custody's gives hundreds of dollars. Fixed in Watch (and so alerts), Save and the Replay fee path on 2 Dec. The 1 Dec "SOL short, ~16 days of hours-left" figure was computed with the wrong custody.
+- **Verified:** yes.

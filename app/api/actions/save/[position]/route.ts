@@ -16,8 +16,10 @@ export async function OPTIONS() {
   return new NextResponse(null, { headers: ACTIONS_CORS_HEADERS });
 }
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ position: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ position: string }> }) {
   const { position } = await params;
+  const cap = req.nextUrl.searchParams.get("a");
+  const capQuery = cap ? `&a=${encodeURIComponent(cap)}` : "";
   return NextResponse.json(
     {
       icon: "https://no-wick.example/icon.png",
@@ -25,7 +27,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pos
       description: "Adds collateral to your Jupiter Perps position. You sign it yourself; No Wick never holds your funds.",
       label: "Add collateral",
       links: {
-        actions: [{ label: "Add $10", href: `/api/actions/save/${position}?amountUsd=10` }],
+        actions: [{ label: "Add $10", href: `/api/actions/save/${position}?amountUsd=10${capQuery}` }],
       },
     },
     { headers: ACTIONS_CORS_HEADERS }
@@ -43,7 +45,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
   }
 
   try {
-    const quote = await getSaveQuote(position, amountUsd);
+    const quote = await getSaveQuote(position, amountUsd, req.nextUrl.searchParams.get("a"));
     if (quote.owner !== account) {
       return NextResponse.json({ error: "This position isn't owned by the connected account" }, { status: 400, headers: ACTIONS_CORS_HEADERS });
     }

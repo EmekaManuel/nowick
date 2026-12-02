@@ -4,6 +4,7 @@
 import { pool } from "../data/db.js";
 import { getWatchData } from "../data/watch-data.js";
 import { sendMessage } from "./telegram.js";
+import { signCapToken } from "../chain/cap-token.js";
 
 const COOLDOWN_HOURS = Number(process.env.ALERT_COOLDOWN_HOURS ?? 6);
 const DRY_RUN = process.env.ALERTS_DRY_RUN === "1";
@@ -15,7 +16,7 @@ function formatHours(h: number): string {
 
 export async function alertsOnce(): Promise<number> {
   const baseUrl = process.env.BASE_URL ?? "http://localhost:3000";
-  const { rows: subs } = await pool.query(`SELECT chat_id, wallet_address, threshold_hours, max_topup_usd FROM watch_subscriptions`);
+  const { rows: subs } = await pool.query(`SELECT id, chat_id, wallet_address, threshold_hours, max_topup_usd FROM watch_subscriptions`);
   let sent = 0;
 
   for (const sub of subs) {
@@ -33,13 +34,21 @@ export async function alertsOnce(): Promise<number> {
       const { rows: last } = await pool.query(`SELECT last_alerted_at FROM alert_log WHERE chat_id = $1 AND position_pubkey = $2`, [sub.chat_id, p.positionPubkey]);
       if (last[0] && Date.now() - new Date(last[0].last_alerted_at).getTime() < COOLDOWN_HOURS * 3_600_000) continue;
 
-      const cappedTopUp = Math.min(p.topUpForTargetUsd, Number(sub.max_topup_usd));
+      const max = Number(sub.max_topup_usd);
+      const needed = Math.ceil(p.topUpForTargetUsd);
+      const days = (p.targetHours / 24).toFixed(0);
+      const suggested = needed > 0 ? Math.min(needed, max) : max;
+      // The signed token ties the link to this subscription, so Save can enforce its maximum.
+      const cap = signCapToken(sub.id, p.positionPubkey, process.env.TELEGRAM_BOT_TOKEN ?? "dry-run");
+      const link = `${baseUrl}/save/${p.positionPubkey}?a=${cap}&usd=${suggested}`;
       const text =
         `${p.asset} ${p.side === 1 ? "long" : "short"} ${p.leverage.toFixed(0)}x: ${formatHours(p.hoursLeft)} left at current borrow rates. ` +
         `Liquidation price $${p.liquidationPriceUsd.toFixed(2)}, ${p.asset} $${p.markPriceUsd.toFixed(2)}. ` +
-        (cappedTopUp > 0
-          ? `Add $${cappedTopUp.toFixed(0)} to make it about ${(p.targetHours / 24).toFixed(0)} days → ${baseUrl}/save/${p.positionPubkey}`
-          : `No top-up within your $${sub.max_topup_usd} cap would reach ${p.targetHours}h — consider raising your cap or closing.`);
+        (needed <= 0
+          ? `Add collateral → ${link}`
+          : needed <= max
+            ? `Add $${needed} to make it about ${days} days → ${link}`
+            : `About ${days} days needs $${needed}, over your $${max} maximum. Add up to $${max} → ${link}`);
 
       if (DRY_RUN) {
         console.log(`[alerts] DRY RUN would send to ${sub.chat_id}: ${text}`);

@@ -4,9 +4,11 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
 import { loadIdl } from "../chain/idl.js";
 import { CUSTODY_TO_ASSET, CUSTODY_TO_TOKEN, ASSET_TO_MINT } from "../chain/custodies.js";
-import { TOKEN_DECIMALS, RATE_POWER, BPS_POWER } from "../chain/constants.js";
-import { validateSaveTransactionShape, simulateSaveTransaction } from "../chain/validate-save-tx.js";
-import { projectedBorrowFeeUsd, baseCloseFeeUsd, maxLossUsd, liquidationPrice } from "../engine/liquidation-math.js";
+import { TOKEN_DECIMALS } from "../chain/constants.js";
+import { validateSaveTransaction, simulateSaveTransaction } from "../chain/validate-save-tx.js";
+import { readCapToken } from "../chain/cap-token.js";
+import { pool } from "./db.js";
+import { priceMovePerDollar } from "../engine/liquidation-math.js";
 import type { Side } from "../engine/types.js";
 
 export interface SaveQuote {
@@ -25,6 +27,38 @@ export interface SaveQuote {
   serializedTxBase64: string;
   signerIndex: number;
   plainDescription: string;
+  /** Deposit in the collateral token's base units: the figure the transaction is checked against. */
+  rawAmount: string;
+  maxUsd: number;
+  /** True when maxUsd is the maximum set in Telegram (the link came from an alert). */
+  maxIsFromAlert: boolean;
+}
+
+/** The position's liquidation price as Jupiter reports it now. */
+async function getLiquidationPriceUsd(owner: string, positionPubkey: string): Promise<number> {
+  const res = await fetch(`https://perps-api.jup.ag/v1/positions?walletAddress=${owner}&includeClosedPositions=false`, {
+    headers: { "x-perps-api-version": "v2" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Jupiter positions API failed: ${res.status}`);
+  const position = (await res.json()).dataList?.find((p: any) => p.positionPubkey === positionPubkey);
+  if (!position) throw new Error("Jupiter does not list this position as open.");
+  return Number(position.liquidationPriceUsd) / 1e6;
+}
+
+const DEFAULT_MAX_USD = 10_000;
+
+/** The user's Telegram maximum when the link came from an alert, otherwise a fixed ceiling. A bad
+ * or outdated token is refused rather than silently falling back to the higher ceiling. */
+async function resolveMaxUsd(position: string, owner: string, capToken?: string | null): Promise<{ maxUsd: number; maxIsFromAlert: boolean }> {
+  if (!capToken) return { maxUsd: DEFAULT_MAX_USD, maxIsFromAlert: false };
+  const secret = process.env.TELEGRAM_BOT_TOKEN;
+  const id = secret ? readCapToken(capToken, position, secret) : null;
+  const row = id ? (await pool.query(`SELECT wallet_address, max_topup_usd FROM watch_subscriptions WHERE id = $1`, [id])).rows[0] : null;
+  if (!row || row.wallet_address !== owner) {
+    throw new Error("This alert link is no longer valid. Open the position from Watch, or wait for a new alert.");
+  }
+  return { maxUsd: Math.min(Number(row.max_topup_usd), DEFAULT_MAX_USD), maxIsFromAlert: true };
 }
 
 async function getTokenPriceUsd(token: string): Promise<number> {
@@ -37,7 +71,32 @@ async function getTokenPriceUsd(token: string): Promise<number> {
   return Number(data.price);
 }
 
-export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: number): Promise<SaveQuote> {
+/** Re-checks a signed transaction before it is relayed. Owner and collateral token come from the
+ * chain, not from the client. */
+export async function verifySignedSave(positionPubkey: string, signedTxBase64: string, rawAmount: string, capToken?: string | null): Promise<void> {
+  const connection = new Connection(process.env.HELIUS_RPC_URL!, "confirmed");
+  const info = await connection.getAccountInfo(new PublicKey(positionPubkey));
+  if (!info) throw new Error("Position not found on-chain");
+  const position = new BorshAccountsCoder(loadIdl()).decode("Position", info.data);
+  const owner = position.owner.toString();
+  const token = CUSTODY_TO_TOKEN[position.collateralCustody.toString()];
+  if (!token) throw new Error("Unsupported collateral token");
+  if (!/^[1-9]\d{0,18}$/.test(rawAmount)) throw new Error("Invalid amount");
+
+  const { maxUsd } = await resolveMaxUsd(positionPubkey, owner, capToken);
+  const valueUsd = (Number(rawAmount) / 10 ** TOKEN_DECIMALS[token]) * (await getTokenPriceUsd(token));
+  // 2% allows for the price moving between the quote and the signature.
+  if (valueUsd > maxUsd * 1.02) throw new Error(`Deposit of about $${valueUsd.toFixed(2)} is over the $${maxUsd} maximum`);
+
+  await validateSaveTransaction(connection, signedTxBase64, {
+    position: positionPubkey,
+    owner,
+    collateralMint: ASSET_TO_MINT[token],
+    rawAmount: BigInt(rawAmount),
+  });
+}
+
+export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: number, capToken?: string | null): Promise<SaveQuote> {
   const idl = loadIdl();
   const accountsCoder = new BorshAccountsCoder(idl);
   const connection = new Connection(process.env.HELIUS_RPC_URL!, "confirmed");
@@ -62,26 +121,17 @@ export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: n
   const sideStr = sideKey;
   const owner = position.owner.toString();
 
-  const custodyInfo = await connection.getAccountInfo(new PublicKey(custodyPubkey));
-  if (!custodyInfo) throw new Error("Custody account not found");
-  const custody = accountsCoder.decode("Custody", custodyInfo.data);
-  const maxLeverage = BigInt(custody.pricing.maxLeverage.toString()) / BPS_POWER;
-  const decreasePositionBps = BigInt(custody.decreasePositionBps.toString());
+  // A closed position's account stays on-chain with zero size; a deposit would open a new one.
+  if (position.sizeUsd.isZero()) throw new Error("This position is closed.");
+
+  const { maxUsd, maxIsFromAlert } = await resolveMaxUsd(positionPubkey, owner, capToken);
+  if (!(requestedAmountUsd > 0) || requestedAmountUsd > maxUsd) {
+    throw new Error(maxIsFromAlert ? `Your alert maximum is $${maxUsd}. Enter that or less.` : `Enter an amount up to $${maxUsd}.`);
+  }
 
   const sizeUsd = BigInt(position.sizeUsd.toString());
   const collateralUsd = BigInt(position.collateralUsd.toString());
   const entryPriceUsd = BigInt(position.price.toString());
-  const currentBorrowFee = projectedBorrowFeeUsd(
-    BigInt(custody.fundingRateState.cumulativeInterestRate.toString()),
-    BigInt(position.cumulativeInterestSnapshot.toString()),
-    sizeUsd,
-    { ratePower: RATE_POWER, bpsPower: BPS_POWER }
-  );
-  // Projected: the exact close fee (incl. price impact) isn't knowable until execution, same
-  // caveat as the Replay chart's pre-liquidation path (docs/CHAIN.md).
-  const projectedCloseFee = baseCloseFeeUsd(sizeUsd, decreasePositionBps, { ratePower: RATE_POWER, bpsPower: BPS_POWER });
-  const currentMaxLoss = maxLossUsd(sizeUsd, maxLeverage, projectedCloseFee, currentBorrowFee);
-  const currentLiquidationPriceUsd = Number(liquidationPrice(entryPriceUsd, currentMaxLoss, collateralUsd, sizeUsd, side)) / 1e6;
 
   const decimals = TOKEN_DECIMALS[collateralToken];
   const tokenPriceUsd = await getTokenPriceUsd(collateralToken);
@@ -112,7 +162,12 @@ export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: n
     throw new Error(`Jupiter's quote targets a different position (${quote.positionPubkey}) — refusing`);
   }
 
-  const { signerIndex } = validateSaveTransactionShape(quote.serializedTxBase64, positionPubkey, owner);
+  const { signerIndex } = await validateSaveTransaction(connection, quote.serializedTxBase64, {
+    position: positionPubkey,
+    owner,
+    collateralMint: ASSET_TO_MINT[collateralToken],
+    rawAmount: BigInt(rawAmount),
+  });
 
   const sim = await simulateSaveTransaction(connection, quote.serializedTxBase64);
   if (!sim.ok) throw new Error(`Simulation failed: ${sim.error}\n${sim.logs.join("\n")}`);
@@ -120,9 +175,15 @@ export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: n
   // Quote amounts are micro-USD integer strings (same 1e6 scale confirmed throughout
   // docs/CHAIN.md), not plain decimals.
   const currentCollateralUsd = Number(collateralUsd) / 1e6;
-  const newLiquidationPriceUsd = Number(quote.quote.liquidationPriceUsd) / 1e6;
   const newCollateralUsd = Number(quote.quote.positionCollateralUsd) / 1e6;
   const markPriceUsd = Number(quote.quote.averagePriceUsd) / 1e6;
+  // The quote's own liquidationPriceUsd is not used: it differs from the simulated outcome by the
+  // borrow fee the deposit collects (docs/CHAIN.md "A deposit settles the borrow fee"). Settling
+  // that fee leaves the liquidation price where it was, so only the deposit moves it, by
+  // entry / size per dollar.
+  const currentLiquidationPriceUsd = await getLiquidationPriceUsd(owner, positionPubkey);
+  const shift = (Number(quote.quote.collateralUsdDelta) / 1e6) * priceMovePerDollar(entryPriceUsd, sizeUsd);
+  const newLiquidationPriceUsd = side === 1 ? currentLiquidationPriceUsd - shift : currentLiquidationPriceUsd + shift;
 
   const plainDescription = `Adds ${depositAmountToken.toFixed(4)} ${collateralToken} ($${requestedAmountUsd.toFixed(2)}) as collateral to your ${asset} ${sideStr}. Size unchanged.`;
 
@@ -142,5 +203,8 @@ export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: n
     serializedTxBase64: quote.serializedTxBase64,
     signerIndex,
     plainDescription,
+    rawAmount,
+    maxUsd,
+    maxIsFromAlert,
   };
 }

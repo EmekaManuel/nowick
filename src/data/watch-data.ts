@@ -4,7 +4,7 @@
 // borrow-rate range (current + last-7-days min/max, for the hours-left range PLAN.md asks for)
 // comes from our own recorder, which Jupiter's API doesn't expose.
 import { pool } from "./db.js";
-import { ASSET_TO_CUSTODY } from "../chain/custodies.js";
+import { TOKEN_TO_CUSTODY } from "../chain/custodies.js";
 import { RATE_POWER } from "../chain/constants.js";
 import { hourlyRatesFromSnapshots, rateRange } from "../engine/borrow-rate.js";
 import { hoursUntilLiquidation, topUpForTargetHours, priceMovePerDollar } from "../engine/liquidation-math.js";
@@ -46,7 +46,8 @@ export async function getWatchData(walletAddress: string): Promise<WatchPosition
     const entryPriceUsd = Number(p.entryPriceUsd) / 1e6;
     const pricePerDollar = priceMovePerDollar(BigInt(Math.round(entryPriceUsd * 1e6)), BigInt(Math.round(sizeUsd * 1e6)));
 
-    const custodyPubkey = ASSET_TO_CUSTODY[p.asset];
+    // The borrow rate that applies is the collateral custody's (USDC/USDT for shorts).
+    const custodyPubkey = TOKEN_TO_CUSTODY[p.collateralToken];
     let hoursLeft: number | null = null;
     let hoursLeftRange: { min: number; max: number } | null = null;
     let topUpForTargetUsd = 0;

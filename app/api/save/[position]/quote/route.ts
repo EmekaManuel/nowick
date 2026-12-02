@@ -9,15 +9,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
   if (!amountUsd || amountUsd <= 0) {
     return NextResponse.json({ error: "amountUsd must be a positive number" }, { status: 400 });
   }
-  // A sane upper bound so a typo or a compromised client can't request a huge deposit quote —
-  // Save's own safety rule (PLAN.md) is "cap the amount at the user's chosen maximum", and this
-  // is the server-side backstop under that.
-  if (amountUsd > 10_000) {
-    return NextResponse.json({ error: "Amount too large for this demo (max $10,000)" }, { status: 400 });
-  }
-
   try {
-    const quote = await getSaveQuote(position, amountUsd);
+    // getSaveQuote enforces the maximum: the alert's if `cap` is present, else a fixed ceiling.
+    const quote = await getSaveQuote(position, amountUsd, typeof body.cap === "string" ? body.cap : null);
     return NextResponse.json(quote);
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 400 });
