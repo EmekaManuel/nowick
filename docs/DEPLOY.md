@@ -4,11 +4,10 @@
 |---|---|---|
 | Web app + API routes + Telegram webhook | **Vercel** (Hobby) | free HTTPS (Phantom mobile needs it) |
 | Postgres | **Supabase** (free) | no compute-hour meter; stays awake because the worker touches it every minute |
-| recorder + indexer + alert loop | **GitHub Actions** cron (`.github/workflows/worker.yml`) | free and unlimited on a **public** repo; no server to keep alive |
+| recorder + alerts (every minute), indexer (every 10) | **cron-job.org** calling `/api/cron/tick` on Vercel | free; no server to keep alive |
 
 Locally nothing changes: `pnpm recorder`, `pnpm indexer`, `pnpm telegram-bot` still work. The hosted
-worker is the same code (`src/jobs/*`) run by `scripts/worker.ts` — one pass per minute for ~4 minutes,
-runs chained back to back.
+tick is the same code (`src/jobs/*`). `scripts/worker.ts` runs it in a loop for manual use.
 
 ## 0. Rotate secrets first
 
@@ -51,17 +50,31 @@ Import the GitHub repo (Framework: Next.js, no overrides). Environment variables
 | `TELEGRAM_WEBHOOK_SECRET` | any random string — `openssl rand -hex 24` |
 | `BASE_URL` | the Vercel URL, e.g. `https://nowick.vercel.app` (alert links point here) |
 | `NEXT_PUBLIC_SITE_URL` | same URL (absolute OG-image links) |
+| `CRON_SECRET` | any random string — `openssl rand -hex 24` (step 4) |
 
 Deploy, then note the production URL. Set `BASE_URL`/`NEXT_PUBLIC_SITE_URL` to it and redeploy if you
 guessed it the first time.
 
-## 4. GitHub Actions secrets
+## 4. The scheduler
 
-Repo → Settings → Secrets and variables → Actions → New repository secret:
-`DATABASE_URL` (transaction pooler), `HELIUS_API_KEY`, `HELIUS_RPC_URL`, `TELEGRAM_BOT_TOKEN`, `BASE_URL`.
+On [cron-job.org](https://cron-job.org) create one job:
 
-Then Actions → **worker** → **Run workflow** once. A healthy run logs `[recorder] … recorded 6 custody
-snapshot(s)` each minute and `[worker] indexer: … (caught up)`.
+| Setting | Value |
+|---|---|
+| URL | `https://<your-app>.vercel.app/api/cron/tick` |
+| Schedule | every **1 minute** |
+| Advanced → Headers | `Authorization` : `Bearer <CRON_SECRET>` |
+| Request method / timeout | `GET`, 30 seconds |
+| Notifications | on failure after 3, and on recovery |
+
+The route replies `202` at once and does the work afterwards. It replies `500` when the newest snapshot
+is over 10 minutes old, which means ticks are being accepted but failing (the first call after a gap
+does this too); check the Vercel logs.
+
+Backup: Actions → **worker** → **Run workflow** runs the same tick for ~4 minutes. It needs the
+repository secrets `DATABASE_URL` (transaction pooler), `HELIUS_API_KEY`, `HELIUS_RPC_URL`,
+`TELEGRAM_BOT_TOKEN` and `BASE_URL`. GitHub's own schedule trigger never fired for this repo, so it is
+not used.
 
 ## 5. Telegram webhook
 
@@ -79,13 +92,15 @@ second alert loop would double-send. To go back to local polling: `pnpm telegram
 
 - `/` shows the live stat and recent liquidations; `/replay/<a liquidation signature>` renders.
 - Message the bot `/start`, `/watch <wallet>` — instant replies (served by the Vercel webhook).
-- Supabase → Table editor → `custody_snapshots` gains 6 rows a minute while the worker runs.
+- Supabase → Table editor → `custody_snapshots` gains 6 rows a minute.
 
 ## Known limits
 
-- **GitHub cron is best-effort.** Runs can start minutes late or occasionally be skipped; the fee path
-  marks any gap as *estimated* rather than inventing data. Scheduled workflows are also **paused after 60
-  days without repo activity**.
+- **Helius credits.** The free plan has 1M a month. A tick costs about 11 a minute, and indexing about
+  100 per 100 program transactions (23 a minute measured on 2 Dec): roughly 60k a day, so about 16 days.
+  Replay views cost about 100 each. Watch the Helius dashboard.
+- **One scheduler, no redundancy.** If it stops, alerts stop. Gaps in the fee path are drawn as
+  *estimated* rather than filled with invented data.
 - Free tiers change — Supabase 500 MB / pauses after ~1 week of no activity (the worker prevents that);
   Vercel Hobby is non-commercial. Re-check before relying on them past the hackathon.
 - Custody snapshots are pruned to 14 days; alert cooldown is `ALERT_COOLDOWN_HOURS` (default 6).

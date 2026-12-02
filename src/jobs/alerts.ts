@@ -15,7 +15,7 @@ function formatHours(h: number): string {
 }
 
 export async function alertsOnce(): Promise<number> {
-  const baseUrl = process.env.BASE_URL ?? "http://localhost:3000";
+  const baseUrl = process.env.BASE_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
   const { rows: subs } = await pool.query(`SELECT id, chat_id, wallet_address, threshold_hours, max_topup_usd FROM watch_subscriptions`);
   let sent = 0;
 

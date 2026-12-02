@@ -9,9 +9,9 @@ import { HeroActions } from "./components/ActionModals";
 // most of its path is exact). Falls back to omitting the window if the database doesn't have it.
 const EXAMPLE_SIGNATURE = "yLJv5DnQowh3yBhnzt1QE9JNyPP8K3KVracvihqoNfme3pWNBato35EvAhyGKPHN6namErscECxgaHZSDKZbdJN";
 
-// Reads live stats from Postgres: re-render at most once a minute rather than baking build-time
-// data in forever (or hitting the database on every visit).
-export const revalidate = 60;
+// Reads live stats from Postgres: re-render at most every 10 minutes rather than baking build-time
+// data in forever. Each render also reads the example trade from Helius, which costs credits.
+export const revalidate = 600;
 
 function formatLife(minutes: number): string {
   if (minutes < 60) return `${Math.max(1, minutes)} min`;

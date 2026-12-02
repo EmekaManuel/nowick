@@ -20,7 +20,7 @@
 
 </div>
 
-> **Status, honestly stated.** Replay, Watch and the Telegram bot run against real Solana mainnet data. **Save** builds, checks and simulates a real collateral deposit on real positions, but **no one has yet signed and sent one through No Wick**, and it has not been tested in Phantom mobile. The hosted background worker runs on a best-effort schedule, so data can lag. See [Known Limits](#known-limits).
+> **Status, honestly stated.** Replay, Watch and the Telegram bot run against real Solana mainnet data. **Save** builds, checks and simulates a real collateral deposit on real positions, but **no one has yet signed and sent one through No Wick**, and it has not been tested in Phantom mobile. Background work depends on one free external scheduler, so alerts stop if it does. See [Known Limits](#known-limits).
 
 ## Executive Pitch
 
@@ -139,7 +139,7 @@ flowchart TD
 | :--- | :--- |
 | Web app, API routes, Telegram webhook | Vercel |
 | Postgres | Supabase |
-| Recorder, forward indexer, alert loop | GitHub Actions ([worker.yml](.github/workflows/worker.yml)) |
+| Recorder and alerts (every minute), indexer (every 10) | cron-job.org calling [`/api/cron/tick`](app/api/cron/tick/route.ts) on Vercel |
 
 ---
 

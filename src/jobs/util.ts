@@ -24,4 +24,4 @@ export const STORE_RAW = process.env.STORE_RAW === "1";
 /** Hosted mode: only keep LiquidateFullPositionEvent rows. Every page reads only those (the
  * increase/decrease rows are ~95% of the volume and nothing queries them), which keeps the hosted
  * database to a few MB instead of filling a free tier in weeks. Local runs keep everything. */
-export const ONLY_LIQUIDATIONS = process.env.STORE_ONLY_LIQUIDATIONS === "1";
+export const ONLY_LIQUIDATIONS = process.env.STORE_ONLY_LIQUIDATIONS === "1" || (Boolean(process.env.VERCEL) && process.env.STORE_ONLY_LIQUIDATIONS !== "0");

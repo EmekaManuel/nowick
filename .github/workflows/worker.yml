@@ -1,15 +1,12 @@
-# Free replacement for the three always-on local processes (recorder, indexer, alert loop).
-# Each run loops for ~4 minutes doing one pass per minute; runs are chained back to back.
-# Free and unlimited on a PUBLIC repo (private repos only get 2,000 minutes/month).
-# Note: GitHub pauses scheduled workflows after 60 days without repo activity.
+# Manual backup for the background work. It normally runs from an external scheduler calling
+# /api/cron/tick every minute (docs/DEPLOY.md); GitHub's own schedule trigger did not fire reliably.
+# Each run loops for ~4 minutes. A database lease stops it overlapping the scheduler.
 name: worker
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
 
-# Never run two at once (they'd fight over the indexer cursor); a waiting run just starts next.
+# Never run two at once; a waiting run just starts next.
 concurrency:
   group: worker
   cancel-in-progress: false
