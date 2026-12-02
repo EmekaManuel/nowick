@@ -63,7 +63,7 @@ Measured from indexed on-chain liquidation events, 7-day window, read from the l
 | [`/`](https://nowick.vercel.app) | Live statistics, a real example chart and recent liquidations |
 | `/replay/<position or signature>` | Summary line, price and liquidation-price chart, collateral ledger, smallest surviving top-up, share image |
 | `/watch/<wallet>` | Open positions with leverage, liquidation price, distance from it, hours left and a suggested top-up |
-| `/save/<position>` | Quote, plain-words description, liquidation price before and after, wallet signature |
+| `/save/<position>` | Distance from liquidation, a live estimate of what each amount buys, a checked and simulated quote, wallet signature. On phones without a wallet, a link into Phantom |
 | `/api/actions/save/<position>` | Solana Actions endpoint that checks the wallet and hands off to the Save page (mapped in `/actions.json`) |
 
 ### Telegram

@@ -8,6 +8,7 @@ import { TOKEN_DECIMALS } from "../chain/constants.js";
 import { validateSaveTransaction, simulateSaveTransaction } from "../chain/validate-save-tx.js";
 import { readCapToken } from "../chain/cap-token.js";
 import { pool } from "./db.js";
+import { getWatchData } from "./watch-data.js";
 import { priceMovePerDollar } from "../engine/liquidation-math.js";
 import type { Side } from "../engine/types.js";
 
@@ -32,6 +33,20 @@ export interface SaveQuote {
   maxUsd: number;
   /** True when maxUsd is the maximum set in Telegram (the link came from an alert). */
   maxIsFromAlert: boolean;
+}
+
+/** Jupiter's refusal in words a trader can act on. */
+function quoteError(status: number, body: string, token: string): string {
+  let parsed: { code?: string; message?: string } = {};
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    /* not JSON */
+  }
+  if (parsed.code === "insufficient_funds") {
+    return `The position's wallet doesn't hold enough ${token} for this deposit${token === "SOL" ? " plus network fees" : ", or lacks SOL for network fees"}.`;
+  }
+  return parsed.message ? `Jupiter refused the quote: ${parsed.message}` : `Jupiter couldn't quote this deposit (${status}). Try again.`;
 }
 
 /** The position's liquidation price as Jupiter reports it now. */
@@ -69,6 +84,38 @@ async function getTokenPriceUsd(token: string): Promise<number> {
   if (!res.ok) throw new Error(`market-stats failed: ${res.status}`);
   const data = await res.json();
   return Number(data.price);
+}
+
+export interface SaveSummary {
+  owner: string;
+  asset: string;
+  side: Side;
+  leverage: number;
+  sizeUsd: number;
+  collateralUsd: number;
+  collateralToken: string;
+  liquidationPriceUsd: number;
+  markPriceUsd: number;
+  pricePerDollar: number;
+  hoursLeft: number | null;
+  maxUsd: number;
+  maxIsFromAlert: boolean;
+}
+
+/** What the Save page shows before an amount is chosen. */
+export async function getSaveSummary(positionPubkey: string, capToken?: string | null): Promise<SaveSummary> {
+  const connection = new Connection(process.env.HELIUS_RPC_URL!, "confirmed");
+  const info = await connection.getAccountInfo(new PublicKey(positionPubkey));
+  if (!info) throw new Error("Position not found on-chain. It may be closed, or the link is wrong.");
+  const position = new BorshAccountsCoder(loadIdl()).decode("Position", info.data);
+  if (position.sizeUsd.isZero()) throw new Error("This position is closed.");
+  const owner = position.owner.toString();
+  const collateralToken = CUSTODY_TO_TOKEN[position.collateralCustody.toString()];
+  const open = (await getWatchData(owner)).find((p) => p.positionPubkey === positionPubkey);
+  if (!open || !collateralToken) throw new Error("Jupiter does not list this position as open on a supported market.");
+  const { maxUsd, maxIsFromAlert } = await resolveMaxUsd(positionPubkey, owner, capToken);
+  const { asset, side, leverage, sizeUsd, collateralUsd, liquidationPriceUsd, markPriceUsd, pricePerDollar, hoursLeft } = open;
+  return { owner, asset, side, leverage, sizeUsd, collateralUsd, collateralToken, liquidationPriceUsd, markPriceUsd, pricePerDollar, hoursLeft, maxUsd, maxIsFromAlert };
 }
 
 /** Re-checks a signed transaction before it is relayed. Owner and collateral token come from the
@@ -160,7 +207,7 @@ export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: n
     }),
     signal: AbortSignal.timeout(15_000),
   });
-  if (!res.ok) throw new Error(`Jupiter increase quote failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(quoteError(res.status, await res.text(), collateralToken));
   const quote = await res.json();
 
   if (quote.quote.sizeUsdDelta !== "0") {
@@ -178,7 +225,10 @@ export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: n
   });
 
   const sim = await simulateSaveTransaction(connection, quote.serializedTxBase64);
-  if (!sim.ok) throw new Error(`Simulation failed: ${sim.error}\n${sim.logs.join("\n")}`);
+  if (!sim.ok) {
+    console.error(`[save] simulation failed for ${positionPubkey}: ${sim.error}\n${sim.logs.join("\n")}`);
+    throw new Error(`This deposit failed in simulation, so there is nothing to sign (${sim.error}).`);
+  }
 
   // Quote amounts are micro-USD integer strings (same 1e6 scale confirmed throughout
   // docs/CHAIN.md), not plain decimals.
