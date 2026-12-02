@@ -33,8 +33,18 @@ export default async function ReplayPage({ params }: { params: Promise<{ identif
       <div className="card">
         <PriceChart points={chartPoints} />
       </div>
+      {data.changedAfterOpen && (
+        <p style={{ marginTop: 10, fontSize: 13, color: "var(--faint)" }}>
+          The chart starts at your last change to the position, {new Date(data.chartStartMs).toISOString().slice(0, 16).replace("T", " ")} UTC. Size and collateral were fixed from then on.
+        </p>
+      )}
 
-      <h2 style={{ fontSize: 16, marginTop: 36, marginBottom: 12 }}>Where your ${data.originalCollateralUsd.toFixed(2)} went</h2>
+      <h2 style={{ fontSize: 16, marginTop: 36, marginBottom: 12 }}>Where your ${data.ledger.startingCollateralUsd.toFixed(2)} went</h2>
+      <p style={{ marginBottom: 12, fontSize: 13, color: "var(--faint)" }}>
+        {data.ledger.complete
+          ? "Everything you deposited in this trade, from open to liquidation. Reconciles with the program's own figures to within one cent."
+          : "The liquidation only. This trade's earlier events could not be read or did not reconcile, so earlier deposits and fees are not included."}
+      </p>
       <div className="card" style={{ padding: "4px 24px" }}>
         {data.ledger.entries.map((e, i) => (
           <div className="ledger-row mono" key={i}>

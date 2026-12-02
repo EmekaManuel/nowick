@@ -47,54 +47,37 @@ test("smallestSurvivingTopUp round-trips through liquidationPrice on real data: 
   assert.ok(revisedLiqPrice <= REAL.trigger, `revised liqPrice ${revisedLiqPrice} should be <= trigger ${REAL.trigger}`);
 });
 
-test("buildLedger uses only the final event's cumulative fee totals and balances to zero on a real full liquidation", () => {
-  // Real open + liquidate events for the same BTC position (docs/CHAIN.md "LiquidateFullPositionEvent
-  // decode"), signatures 5p2CCVb... (open) and S7AUbEL... (liquidate). If buildLedger summed fee
-  // fields across both events (the bug this locks in against), it would double-count the open
-  // event's position/price-impact fee instead of balancing to zero.
-  const openEvent: PositionEvent = {
-    signature: "5p2CCVb...",
-    blockTimeMs: 1,
-    eventType: "InstantIncreasePositionEvent",
-    side: 1,
-    entryPriceUsd: null,
-    triggerPriceUsd: REAL.entry,
-    sizeUsd: REAL.sizeUsd,
-    originalCollateralUsd: null,
-    positionFeeUsd: 2350247n,
-    fundingFeeUsd: 0n,
-    priceImpactFeeUsd: 335750n,
-    liquidationFeeUsd: null,
-    pnlDeltaUsd: null,
-    hasProfit: null,
-  };
-  const liquidateEvent: PositionEvent = {
-    signature: "S7AUbEL...",
-    blockTimeMs: 2,
-    eventType: "LiquidateFullPositionEvent",
-    side: 1,
-    entryPriceUsd: REAL.entry,
-    triggerPriceUsd: REAL.trigger,
-    sizeUsd: REAL.sizeUsd,
-    originalCollateralUsd: REAL.collateral,
-    positionFeeUsd: REAL.positionFee,
-    fundingFeeUsd: REAL.fundingFee,
-    priceImpactFeeUsd: 335749n,
-    liquidationFeeUsd: 6698300n,
-    pnlDeltaUsd: 6846126n,
-    hasProfit: false,
-  };
-
-  const ledger = buildLedger([openEvent, liquidateEvent]);
-  const closeFeeEntries = ledger.entries.filter((e) => e.label === "Position/close fee");
-  assert.equal(closeFeeEntries.length, 1, "positionFee must appear once, not once per event");
-  assert.ok(Math.abs(ledger.endingCollateralUsd) < 0.001, `expected ~$0 remaining on a full liquidation, got $${ledger.endingCollateralUsd}`);
-});
-
 test("buildSummaryLine avoids banned marketing words and uses the 'no wick' line under 2%", () => {
   const line = buildSummaryLine({ asset: "SOL", priceMovePct: 0.8, liqPriceDeltaUsd: 4.1, days: 3 });
   assert.match(line, /no wick/i);
   for (const banned of ["seamless", "empowering", "revolutionize"]) {
     assert.ok(!line.toLowerCase().includes(banned), `summary line should not contain "${banned}"`);
+  }
+});
+
+// A real trade with one later deposit (position GrGazPob…, liquidated 29 Nov 2026, signature
+// 2TU1yxBq…). Fee fields are per event, so the borrow fee is the sum across events.
+const blank = { liquidationFeeUsd: null, originalCollateralUsd: null, positionCollateralUsd: null, transferAmountUsd: null, pnlDeltaUsd: null, hasProfit: null, collateralUsdDelta: null };
+const TRADE: PositionEvent[] = [
+  { ...blank, signature: "open", blockTimeMs: 1, eventType: "InstantIncreasePositionEvent", priceUsd: 70501851n, collateralUsdDelta: 705018516n, feeUsd: 28963628n, positionFeeUsd: 28963628n, fundingFeeUsd: 0n, priceImpactFeeUsd: 4137662n },
+  { ...blank, signature: "deposit", blockTimeMs: 2, eventType: "InstantIncreasePositionEvent", priceUsd: 70323201n, collateralUsdDelta: 140646403n, feeUsd: 53817209n, positionFeeUsd: 3196524n, fundingFeeUsd: 50620685n, priceImpactFeeUsd: 456647n },
+  { ...blank, signature: "liquidation", blockTimeMs: 3, eventType: "LiquidateFullPositionEvent", priceUsd: 69482184n, feeUsd: 34674341n, positionFeeUsd: 32160152n, fundingFeeUsd: 2514189n, priceImpactFeeUsd: 4594307n, liquidationFeeUsd: 75168594n, originalCollateralUsd: 762884082n, positionCollateralUsd: 0n, pnlDeltaUsd: 653041147n, hasProfit: false },
+];
+const line = (ledger: ReturnType<typeof buildLedger>, label: string) => ledger.entries.find((e) => e.label === label)?.amountUsd;
+
+test("buildLedger accounts for every dollar of a trade with a later deposit", () => {
+  const ledger = buildLedger(TRADE);
+  assert.equal(ledger.complete, true);
+  assert.equal(ledger.startingCollateralUsd, 845.664919);
+  assert.equal(line(ledger, "Borrow fees"), -53.134874);
+  assert.ok(Math.abs(ledger.endingCollateralUsd) < 0.01);
+});
+
+test("buildLedger says it is incomplete when an event is missing", () => {
+  for (const events of [[TRADE[0], TRADE[2]], [TRADE[1], TRADE[2]], [TRADE[2]]]) {
+    const ledger = buildLedger(events);
+    assert.equal(ledger.complete, false);
+    assert.equal(ledger.startingCollateralUsd, 762.884082);
+    assert.equal(line(ledger, "Borrow fees"), -2.514189);
   }
 });

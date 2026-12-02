@@ -19,6 +19,9 @@ export interface HeadlineStat {
  * days. Deliberately reports lifetime and borrow-fee share alongside the "within 2%" figure:
  * the data shows most of these were short-lived near-max-leverage positions, not positions
  * ground down by borrow fees, and the landing page must not imply otherwise.
+ * The borrow-fee share uses the liquidation event's fee only, which is what was charged since the
+ * position was last changed (docs/CHAIN.md "Event fees are per event"). The hosted database has no
+ * earlier events, so it is labelled that way rather than as a whole-trade figure.
  */
 export async function getHeadlineStat(): Promise<HeadlineStat | null> {
   const { rows } = await pool.query(`

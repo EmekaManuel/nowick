@@ -1,48 +1,83 @@
 // Replay assembly (PLAN.md phase 2/3): the collateral ledger and the counterfactual top-up.
-// Pure functions only — callers fetch position_events/custody_snapshots and pass them in.
+// Pure functions only — callers fetch the events and pass them in.
 import type { PositionEvent, Side } from "./types.js";
 
 export interface LedgerEntry {
   label: string;
-  amountUsd: number; // positive = added to collateral, negative = taken from it
+  amountUsd: number; // positive = added to collateral or earned, negative = taken from it
 }
 
 export interface Ledger {
   entries: LedgerEntry[];
   startingCollateralUsd: number;
   endingCollateralUsd: number;
+  /** True when the events account for every dollar from the trade's open to its liquidation.
+   * False means this covers only the final liquidation event. */
+  complete: boolean;
 }
 
+const TOLERANCE = 10_000n; // one cent, in micro-USD
+
+const isIncrease = (e: PositionEvent) => e.eventType.endsWith("IncreasePositionEvent");
+const abs = (v: bigint) => (v < 0n ? -v : v);
+const pnl = (e: PositionEvent) => (e.pnlDeltaUsd == null ? 0n : e.hasProfit ? e.pnlDeltaUsd : -e.pnlDeltaUsd);
+
 /**
- * Where every dollar of collateral went, for the event (typically a Liquidate or Decrease)
- * that ends a position's life. Fee fields (positionFeeUsd, fundingFeeUsd, priceImpactFeeUsd)
- * are cumulative-since-open on every event (docs/CHAIN.md phase 0d, confirmed to generalize
- * beyond just fundingFeeUsd), so only the LAST event's values are used — summing across events
- * double-counts. priceImpactFeeUsd is also already a *component* of positionFeeUsd, not
- * additional to it, so it's decomposed out rather than added again. The price move itself
- * (pnlDeltaUsd) is a separate, non-fee line needed to make the ledger balance: for a full
- * liquidation, starting − all fee lines − the price-move loss sums to exactly zero.
+ * Where every dollar of collateral went over one trade, from its open to its liquidation.
+ *
+ * Each event's fee fields are what was collected AT THAT EVENT (docs/CHAIN.md "Event fees are per
+ * event"), so they add up across the trade. `events` must be in chain order and end with the
+ * liquidation. The result is checked against the program's own collateral figures; if it does not
+ * reconcile (for example an event is missing), only the liquidation event is reported.
  */
 export function buildLedger(events: PositionEvent[]): Ledger {
-  const sorted = [...events].sort((a, b) => a.blockTimeMs - b.blockTimeMs);
-  const last = sorted[sorted.length - 1];
-  if (!last) return { entries: [], startingCollateralUsd: 0, endingCollateralUsd: 0 };
+  const last = events[events.length - 1];
+  if (!last) return { entries: [], startingCollateralUsd: 0, endingCollateralUsd: 0, complete: false };
+  return wholeTrade(events) ?? finalEventOnly(last);
+}
 
-  const starting = usd(last.originalCollateralUsd ?? 0n);
-  const baseCloseFee = usd(last.positionFeeUsd) - usd(last.priceImpactFeeUsd);
-
-  const entries: LedgerEntry[] = [];
-  if (baseCloseFee) entries.push({ label: "Position/close fee", amountUsd: -baseCloseFee });
-  if (last.priceImpactFeeUsd) entries.push({ label: "Price impact fee", amountUsd: -usd(last.priceImpactFeeUsd) });
-  if (last.fundingFeeUsd) entries.push({ label: "Borrow fee", amountUsd: -usd(last.fundingFeeUsd) });
-  if (last.liquidationFeeUsd) entries.push({ label: "Liquidation fee", amountUsd: -usd(last.liquidationFeeUsd) });
-  if (last.pnlDeltaUsd) {
-    const signed = last.hasProfit ? usd(last.pnlDeltaUsd) : -usd(last.pnlDeltaUsd);
-    entries.push({ label: "Price move", amountUsd: signed });
+function wholeTrade(events: PositionEvent[]): Ledger | null {
+  if (!isIncrease(events[0])) return null;
+  let collateral = 0n; // as the program tracks it, rebuilt event by event
+  let deposited = 0n;
+  for (const e of events) {
+    if (isIncrease(e)) {
+      deposited += e.collateralUsdDelta ?? 0n;
+      collateral += (e.collateralUsdDelta ?? 0n) - e.feeUsd;
+    } else {
+      if (e.originalCollateralUsd == null || abs(e.originalCollateralUsd - collateral) > TOLERANCE) return null;
+      collateral = e.positionCollateralUsd ?? 0n;
+    }
   }
+  const ledger = assemble(deposited, events);
+  return abs(ledger.remaining) <= TOLERANCE ? { ...ledger.ledger, complete: true } : null;
+}
 
-  const ending = starting + entries.reduce((a, b) => a + b.amountUsd, 0);
-  return { entries, startingCollateralUsd: starting, endingCollateralUsd: ending };
+function finalEventOnly(last: PositionEvent): Ledger {
+  return { ...assemble(last.originalCollateralUsd ?? 0n, [last]).ledger, complete: false };
+}
+
+function assemble(starting: bigint, events: PositionEvent[]) {
+  const sum = (f: (e: PositionEvent) => bigint) => events.reduce((total, e) => total + f(e), 0n);
+  // priceImpactFeeUsd is a component of positionFeeUsd, so it is split out rather than added.
+  const lines: [string, bigint][] = [
+    ["Position fees (open, change, close)", -sum((e) => e.positionFeeUsd - e.priceImpactFeeUsd)],
+    ["Price impact fees", -sum((e) => e.priceImpactFeeUsd)],
+    ["Borrow fees", -sum((e) => e.fundingFeeUsd)],
+    ["Liquidation fee", -sum((e) => e.liquidationFeeUsd ?? 0n)],
+    ["Price move", sum(pnl)],
+    // A liquidation's transfer is what is left over; only earlier withdrawals and closes are shown.
+    ["Paid back to your wallet before liquidation", -sum((e) => (e.eventType.endsWith("DecreasePositionEvent") ? e.transferAmountUsd ?? 0n : 0n))],
+  ];
+  const remaining = lines.reduce((total, [, v]) => total + v, starting);
+  return {
+    remaining,
+    ledger: {
+      entries: lines.filter(([, v]) => v !== 0n).map(([label, v]) => ({ label, amountUsd: usd(v) })),
+      startingCollateralUsd: usd(starting),
+      endingCollateralUsd: usd(remaining),
+    },
+  };
 }
 
 /**
@@ -61,14 +96,21 @@ export function smallestSurvivingTopUp(params: { entryPriceUsd: number; triggerP
 }
 
 /** Plain, concrete copy per PLAN.md's style — no "seamless"/"empowering"/"revolutionize". */
-export function buildSummaryLine(params: { asset: string; priceMovePct: number; liqPriceDeltaUsd: number; days: number }): string {
-  const { asset, priceMovePct, liqPriceDeltaUsd, days } = params;
+export function buildSummaryLine(params: { asset: string; priceMovePct: number; liqPriceDeltaUsd: number; days: number; sinceLastChangeDays?: number | "unknown" }): string {
+  const { asset, priceMovePct, liqPriceDeltaUsd, days, sinceLastChangeDays } = params;
   const moveStr = `${Math.abs(priceMovePct).toFixed(1)}%`;
-  const dayStr = formatDuration(days);
   if (Math.abs(priceMovePct) <= 2) {
-    return `${asset} moved ${moveStr}. There was no wick. Borrow fees moved your liquidation price $${liqPriceDeltaUsd.toFixed(2)} over ${dayStr}.`;
+    // The borrow-fee movement is measured from the last time the position was changed.
+    const window =
+      sinceLastChangeDays == null
+        ? `over ${formatDuration(days)}`
+        : sinceLastChangeDays === "unknown"
+          ? "since the position was last changed"
+          : `in the ${formatDuration(sinceLastChangeDays)} after your last change to the position`;
+    const moved = liqPriceDeltaUsd < 0.005 ? "less than $0.01" : `$${liqPriceDeltaUsd.toFixed(2)}`;
+    return `${asset} moved ${moveStr}. There was no wick. Borrow fees moved your liquidation price ${moved} ${window}.`;
   }
-  return `${asset} moved ${moveStr} over ${dayStr}, crossing your liquidation price.`;
+  return `${asset} moved ${moveStr} over ${formatDuration(days)}, crossing your liquidation price.`;
 }
 
 function formatDuration(days: number): string {
@@ -82,6 +124,6 @@ function formatDuration(days: number): string {
   return `${days.toFixed(1)} days`;
 }
 
-function usd(microUsd: bigint | number): number {
-  return typeof microUsd === "bigint" ? Number(microUsd) / 1e6 : microUsd / 1e6;
+function usd(microUsd: bigint): number {
+  return Number(microUsd) / 1e6;
 }

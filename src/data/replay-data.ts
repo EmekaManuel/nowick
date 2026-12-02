@@ -9,9 +9,10 @@ import { loadIdl } from "../chain/idl.js";
 import { CUSTODY_TO_ASSET } from "../chain/custodies.js";
 import { RATE_POWER, BPS_POWER } from "../chain/constants.js";
 import { pool } from "./db.js";
+import { fetchTradeEvents } from "./position-history.js";
 import { buildBorrowFeePath, type FeePathPoint } from "../engine/borrow-fee-path.js";
 import { buildLiqPricePath, type LiqPricePathPoint } from "../engine/price-path.js";
-import { maxLossUsd, baseCloseFeeUsd } from "../engine/liquidation-math.js";
+import { maxLossUsd, priceMovePerDollar } from "../engine/liquidation-math.js";
 import { buildLedger, smallestSurvivingTopUp, buildSummaryLine, type Ledger } from "../engine/replay.js";
 import type { PositionEvent, CustodySnapshot, Side } from "../engine/types.js";
 
@@ -25,6 +26,10 @@ export interface ReplayData {
   liquidationSignature: string;
   liquidatedAtMs: number;
   openedAtMs: number;
+  /** The open, or the last change to the position if it had one. */
+  chartStartMs: number;
+  chartStartPriceUsd: number;
+  changedAfterOpen: boolean;
   sizeUsd: number;
   originalCollateralUsd: number;
   priceMovePct: number;
@@ -47,21 +52,10 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
 
   const positionPubkey: string = liqRow.position_pubkey;
 
-  const { rows: allEvents } = await pool.query(
-    `SELECT signature, block_time, event_type, side, entry_price_usd, trigger_price_usd, size_usd,
-            original_collateral_usd, position_fee_usd, funding_fee_usd, price_impact_fee_usd, liquidation_fee_usd,
-            pnl_delta_usd, has_profit
-     FROM position_events WHERE position_pubkey = $1 ORDER BY block_time`,
-    [positionPubkey]
-  );
-
   const liquidatedAtMs = new Date(liqRow.block_time).getTime();
-  // A Position account is reused across many open/close cycles (docs/CHAIN.md phase 0d), so only
-  // events at or before THIS liquidation belong to it, and "the first increase event ever seen for
-  // this key" is not this trade's open. The liquidation event itself carries positionOpenTime — the
-  // open of the current cycle.
-  const events: PositionEvent[] = allEvents.map(rowToPositionEvent).filter((e) => e.blockTimeMs <= liquidatedAtMs);
-  const openedAtMs = liqRow.position_open_time ? new Date(liqRow.position_open_time).getTime() : events[0]?.blockTimeMs ?? liquidatedAtMs;
+  // A Position account is reused across many trades (docs/CHAIN.md phase 0d). The liquidation
+  // event itself carries positionOpenTime, the open of this one.
+  const openedAtMs = liqRow.position_open_time ? new Date(liqRow.position_open_time).getTime() : liquidatedAtMs;
 
   const sizeUsd = toBigInt(liqRow.size_usd);
   const entry = toBigInt(liqRow.entry_price_usd);
@@ -79,13 +73,26 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
   if (!custodyInfo) return null;
   const custody = accountsCoder.decode("Custody", custodyInfo.data);
   const maxLeverage = BigInt(custody.pricing.maxLeverage.toString()) / BPS_POWER;
-  const decreasePositionBps = BigInt(custody.decreasePositionBps.toString());
+
+  // The whole trade, read from the chain. If it can't be read, only the liquidation itself is known.
+  const events = liqRow.position_open_time
+    ? await fetchTradeEvents(connection, positionPubkey, liqRow.signature, openedAtMs / 1000).catch((err) => {
+        console.error(`[replay] trade history for ${liqRow.signature} unavailable:`, err instanceof Error ? err.message : err);
+        return null;
+      })
+    : null;
+  const ledger = buildLedger(events ?? [liquidationEvent(liqRow)]);
+  // Collateral and size are only constant after the last change to the position, and the
+  // liquidation's borrow fee covers only that stretch, so the chart starts there.
+  const lastChange = events && events.length > 2 ? events[events.length - 2] : null;
+  const chartStartMs = lastChange?.blockTimeMs ?? openedAtMs;
+  const chartStartPrice = lastChange?.priceUsd ?? entry;
 
   const { rows: snapshotRows } = await pool.query(
     `SELECT taken_at, cumulative_interest_rate, oracle_price FROM custody_snapshots
      WHERE custody_pubkey = $1 AND taken_at >= to_timestamp($2/1000.0) AND taken_at <= to_timestamp($3/1000.0)
      ORDER BY taken_at`,
-    [await findCollateralCustody(connection, accountsCoder, positionPubkey, side, custodyPubkey), openedAtMs, liquidatedAtMs]
+    [await findCollateralCustody(connection, accountsCoder, positionPubkey, side, custodyPubkey), chartStartMs, liquidatedAtMs]
   );
   const snapshots: CustodySnapshot[] = snapshotRows.map((r: any) => ({
     takenAtMs: new Date(r.taken_at).getTime(),
@@ -94,7 +101,7 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
   }));
 
   const feePath = buildBorrowFeePath({
-    openMs: openedAtMs,
+    openMs: chartStartMs,
     closeMs: liquidatedAtMs,
     totalBorrowFeeUsd: fundingFee,
     sizeUsd,
@@ -103,20 +110,20 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
   });
 
   const finalMaxLoss = maxLossUsd(sizeUsd, maxLeverage, positionFee, fundingFee);
-  const projectedCloseFee = baseCloseFeeUsd(sizeUsd, decreasePositionBps, { ratePower: RATE_POWER, bpsPower: BPS_POWER });
 
+  // The close fee, price impact included, is known from the liquidation itself. Using it along the
+  // whole path means the line moves only because of borrow fees.
   const liqPricePath = buildLiqPricePath({
     entryPriceUsd: entry,
     sizeUsd,
     collateralUsd: collateral,
     maxLeverage,
-    baseCloseFeeUsd: projectedCloseFee,
+    closeFeeUsd: positionFee,
     side,
     feePath,
     finalExactMaxLossUsd: finalMaxLoss,
   });
 
-  const ledger = buildLedger(events);
   const priceMovePct = (Number(entry - trigger) / Number(entry)) * 100;
 
   const counterfactualTopUpUsd = smallestSurvivingTopUp({
@@ -130,8 +137,9 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
 
   const asset = CUSTODY_TO_ASSET[custodyPubkey] ?? "UNKNOWN";
   const days = (liquidatedAtMs - openedAtMs) / (24 * 60 * 60 * 1000);
-  const liqPriceDeltaUsd = Math.abs(liqPricePath[liqPricePath.length - 1].liqPriceUsd - liqPricePath[0].liqPriceUsd);
-  const summaryLine = buildSummaryLine({ asset, priceMovePct, liqPriceDeltaUsd, days });
+  const liqPriceDeltaUsd = (Number(fundingFee) / 1e6) * priceMovePerDollar(entry, sizeUsd);
+  const sinceLastChangeDays = !events ? "unknown" : lastChange ? (liquidatedAtMs - chartStartMs) / (24 * 60 * 60 * 1000) : undefined;
+  const summaryLine = buildSummaryLine({ asset, priceMovePct, liqPriceDeltaUsd, days, sinceLastChangeDays });
 
   return {
     positionPubkey,
@@ -143,6 +151,9 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
     liquidationSignature: liqRow.signature,
     liquidatedAtMs,
     openedAtMs,
+    chartStartMs,
+    chartStartPriceUsd: Number(chartStartPrice) / 1e6,
+    changedAfterOpen: lastChange != null,
     sizeUsd: Number(sizeUsd) / 1e6,
     originalCollateralUsd: Number(collateral) / 1e6,
     priceMovePct,
@@ -181,21 +192,25 @@ async function findLiquidationRow(by: { positionPubkey?: string; signature?: str
   return rows[0] ?? null;
 }
 
-function rowToPositionEvent(r: any): PositionEvent {
+/** The liquidation as the indexer stored it, for when the trade's history can't be read. */
+function liquidationEvent(r: any): PositionEvent {
+  const positionFee = toBigInt(r.position_fee_usd);
+  const fundingFee = toBigInt(r.funding_fee_usd);
   return {
     signature: r.signature,
     blockTimeMs: new Date(r.block_time).getTime(),
-    eventType: r.event_type,
-    side: r.side === 1 ? 1 : 2,
-    entryPriceUsd: r.entry_price_usd != null ? toBigInt(r.entry_price_usd) : null,
-    triggerPriceUsd: toBigInt(r.trigger_price_usd),
-    sizeUsd: toBigInt(r.size_usd),
-    originalCollateralUsd: r.original_collateral_usd != null ? toBigInt(r.original_collateral_usd) : null,
-    positionFeeUsd: toBigInt(r.position_fee_usd),
-    fundingFeeUsd: toBigInt(r.funding_fee_usd),
+    eventType: "LiquidateFullPositionEvent",
+    priceUsd: toBigInt(r.trigger_price_usd),
+    collateralUsdDelta: null,
+    feeUsd: positionFee + fundingFee,
+    positionFeeUsd: positionFee,
+    fundingFeeUsd: fundingFee,
     priceImpactFeeUsd: toBigInt(r.price_impact_fee_usd),
-    liquidationFeeUsd: r.liquidation_fee_usd != null ? toBigInt(r.liquidation_fee_usd) : null,
-    pnlDeltaUsd: r.pnl_delta_usd != null ? toBigInt(r.pnl_delta_usd) : null,
+    liquidationFeeUsd: toBigInt(r.liquidation_fee_usd),
+    originalCollateralUsd: toBigInt(r.original_collateral_usd),
+    positionCollateralUsd: 0n,
+    transferAmountUsd: null,
+    pnlDeltaUsd: toBigInt(r.pnl_delta_usd),
     hasProfit: r.has_profit,
   };
 }

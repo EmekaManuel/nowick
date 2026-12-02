@@ -8,7 +8,7 @@
 
 [![Network](https://img.shields.io/badge/Network-Solana_Mainnet-black?logo=solana)](https://solscan.io/account/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu)
 [![Markets](https://img.shields.io/badge/Markets-SOL_%7C_ETH_%7C_BTC-blue)](#what-it-does)
-[![Tests](https://img.shields.io/badge/Tests-29_passing-success)](src)
+[![Tests](https://img.shields.io/badge/Tests-30_passing-success)](src)
 [![Web](https://img.shields.io/badge/Web-nowick.vercel.app-black?logo=vercel)](https://nowick.vercel.app)
 [![Telegram](https://img.shields.io/badge/Telegram-@NowickSolanaBot-26A5E4?logo=telegram&logoColor=white)](https://t.me/NowickSolanaBot)
 
@@ -46,7 +46,9 @@ Measured from indexed on-chain liquidation events, 7-day window, read from the l
 | :--- | :--- |
 | Liquidations where price was within 2% of entry | **84.8%** |
 | Median time a liquidated position had been open | **1.5 hours** |
-| Median borrow fee as a share of collateral | **0.09%** |
+| Median borrow fee over the whole trade, as a share of collateral at liquidation ¹ | **0.12%** |
+
+¹ Summed over every event of 3,127 liquidated trades in the full local index. The live site shows a lower figure (about 0.09%) that counts only the fee charged at liquidation, because the hosted database stores liquidations only.
 
 **What this does not show.** Most of these liquidations were not caused by borrow fees. They were typically short-lived, highly leveraged positions that a small move wiped out. Borrow-fee creep is real and measurable, but it decides the outcome mainly for positions held for days, which is what Watch is for.
 
@@ -60,7 +62,7 @@ Measured from indexed on-chain liquidation events, 7-day window, read from the l
 | `/replay/<position or signature>` | Summary line, price and liquidation-price chart, collateral ledger, smallest surviving top-up, share image |
 | `/watch/<wallet>` | Open positions with leverage, liquidation price, hours left and a suggested top-up |
 | `/save/<position>` | Quote, plain-words description, liquidation price before and after, wallet signature |
-| `/api/actions/save/<position>` | Solana Actions GET/POST endpoint for the same deposit (see [Known Limits](#known-limits)) |
+| `/api/actions/save/<position>` | Solana Actions endpoint that checks the wallet and hands off to the Save page (mapped in `/actions.json`) |
 
 ### Telegram
 
@@ -84,6 +86,7 @@ Every layout and formula was checked against mainnet before being relied on. Sou
 | Collateral deposit | Quotes for real long and short positions simulated successfully on mainnet, nothing signed or sent |
 | Save's transaction check | Accepts captured real deposits; refuses a changed amount, an added transfer, an unknown program or a different position |
 | Borrow fee behaviour | Accrues on the collateral custody (USDC or USDT for shorts). A deposit collects what is outstanding |
+| Replay's ledger | 60 sampled liquidations, including ones with later deposits and partial closes, reconcile to the cent against the program's collateral figures |
 
 ```
 maxLoss  = size / maxLeverage + positionFee + borrowFee
@@ -92,10 +95,11 @@ liqPrice = entry ∓ |collateral − maxLoss| × entry / size     (− long, + s
 
 ### What Is Exact and What Is Estimated
 
-- **Exact, from the chain:** entry price, trigger price, size, collateral, fees, liquidation time.
+- **Exact, from the chain:** entry price, trigger price, size, collateral, fees, liquidation time. The ledger adds up every event from the trade's open; if it cannot read or reconcile them, the page says it covers the liquidation only.
 - **Exact where recorded:** the borrow-fee path between recorder snapshots.
 - **Estimated:** the path where no snapshot exists. It is drawn dashed and anchored to the on-chain fee total.
 - **Approximate:** the market price line usually has only the entry and trigger points. Recorded prices come from Jupiter's market API, not its on-chain oracle.
+- **Assumed:** Replay's line uses the closing fee and price impact charged at liquidation for the whole stretch, so it moves only with borrow fees.
 - **Projected:** hours left assumes the current borrow rate continues.
 
 ---
@@ -166,9 +170,9 @@ Review the transaction in your wallet before signing.
 ## Known Limits
 
 - Save has not been signed and sent end to end, and has not been tested on Phantom mobile.
-- The Solana Actions endpoint builds the transaction but is unlikely to complete as a blink: the deposit needs Jupiter's keeper signatures, added by Jupiter's execute endpoint, and a blink client submits the transaction itself. It has not been tested as one, and its icon is a placeholder.
+- You cannot deposit inside a blink. The transaction needs Jupiter's keeper signatures, which only Jupiter's execute endpoint adds, so the Solana Action returns an external link to the Save page. It has not been tried in a blink client, and not every client may support external-link actions.
 - The alert maximum applies to the alert's link. Opening Save without it uses the $10,000 ceiling.
-- It is not yet verified whether a liquidation event's borrow fee includes fees already collected by earlier deposits, so check the ledger with care for positions that took deposits mid-life.
+- Replay's chart starts at the last change to a position; earlier stretches are in the ledger but not drawn. Trades with more than 600 transactions get a liquidation-only ledger.
 - Replay covers only liquidations the indexer has stored.
 - Watch's rate range spans only the recorder history available, at most 14 days on the hosted database.
 - Beta markets and other venues are out of scope, as are opening, closing and resizing trades.

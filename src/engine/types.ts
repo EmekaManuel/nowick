@@ -11,31 +11,28 @@ export interface RateConstants {
   bpsPower: bigint;
 }
 
-/** One position-lifecycle event, shaped like a row from the `position_events` table (phase 1 indexer). */
+/** One decoded position event. Fee fields are what was collected at this event, not running totals
+ * (docs/CHAIN.md "Event fees are per event"). */
 export interface PositionEvent {
   signature: string;
   blockTimeMs: number;
   eventType: "IncreasePositionEvent" | "InstantIncreasePositionEvent" | "DecreasePositionEvent" | "InstantDecreasePositionEvent" | "LiquidateFullPositionEvent";
-  side: Side;
-  /** Entry price (only present on Decrease/Liquidate events — docs/CHAIN.md). */
-  entryPriceUsd: bigint | null;
-  /** Trigger/execution price for this specific event. */
-  triggerPriceUsd: bigint;
-  sizeUsd: bigint;
-  originalCollateralUsd: bigint | null;
-  /**
-   * Confirmed cumulative-since-open, not a per-event incremental charge (same behavior
-   * proven for fundingFeeUsd in docs/CHAIN.md phase 0d, generalized here: an event's own
-   * positionFeeUsd was observed byte-identical to its position's immediately preceding
-   * event when no deposit happened in between). Only the position's LAST event's value
-   * is meaningful for a total — summing this field across events double-counts.
-   */
+  /** Execution price of this event. */
+  priceUsd: bigint;
+  /** Increase events: gross collateral added, before the fee is taken. */
+  collateralUsdDelta: bigint | null;
+  /** Everything collected at this event: position fee plus borrow fee. */
+  feeUsd: bigint;
   positionFeeUsd: bigint;
-  /** Cumulative-since-open — same caveat as positionFeeUsd. */
   fundingFeeUsd: bigint;
-  /** Cumulative-since-open, and already a *component* of positionFeeUsd, not additional to it. */
+  /** A component of positionFeeUsd, not additional to it. */
   priceImpactFeeUsd: bigint;
   liquidationFeeUsd: bigint | null;
+  /** Decrease/Liquidate: collateral before and after, as the program records it. */
+  originalCollateralUsd: bigint | null;
+  positionCollateralUsd: bigint | null;
+  /** Decrease/Liquidate: value sent back to the owner. */
+  transferAmountUsd: bigint | null;
   /** Price-based P&L (not fee-related) — (entry-trigger)*size/entry in sign per hasProfit. */
   pnlDeltaUsd: bigint | null;
   hasProfit: boolean | null;

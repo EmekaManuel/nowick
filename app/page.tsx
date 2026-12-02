@@ -84,7 +84,7 @@ export default async function HomePage() {
                   <div className="v">{formatLife(Math.round((example.liquidatedAtMs - example.openedAtMs) / 60000))}</div>
                 </div>
                 <div>
-                  <div className="k">collateral</div>
+                  <div className="k">collateral at liquidation</div>
                   <div className="v">${example.originalCollateralUsd.toFixed(2)}</div>
                 </div>
               </div>
@@ -106,7 +106,7 @@ export default async function HomePage() {
             </div>
             <div className="col">
               <div className="big-num">{stat.medianBorrowFeePctOfCollateral != null ? `${stat.medianBorrowFeePctOfCollateral.toFixed(2)}%` : "—"}</div>
-              <p>median borrow fee as a share of the collateral lost. Slow per hour — it only decides the outcome on positions held for days, which is what Watch tracks.</p>
+              <p>median borrow fee charged at liquidation, as a share of the collateral left. It covers the time since the position was last changed. Borrow fees are slow: they matter most on positions held for days, which is what Watch tracks.</p>
             </div>
           </section>
         )}

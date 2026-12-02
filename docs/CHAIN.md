@@ -103,17 +103,19 @@ Format per entry:
 - **Source:** `jupiter-perps-api-sdk` npm package (inspected its source directly, not trusted blindly), live calls to `perps-api.jup.ag/v1` and live mainnet simulation via Helius, 2026-12-01. No real signature was ever created; no funds moved; devnet was confirmed to not have this program deployed at all (checked directly — the address is an empty system-owned account there), which is why this had to be validated against mainnet via simulation rather than devnet.
 - **Verified:** yes, decisively — Save exists, and the architecture is simpler and safer than planned.
 
-## fundingFeeUsd semantics — ANSWERED
-- **Claim:** `fundingFeeUsd` on every Increase/Decrease/Instant* event is **cumulative since the position was last fully opened** (i.e. since `Position.cumulativeInterestSnapshot` was last reset to match the custody's current `cumulativeInterestRate`) — **not** reset by a deposit/increase that keeps the position open, and **not** a fixed per-update increment.
+## fundingFeeUsd semantics — WRONG, replaced by "Event fees are per event" (2 Dec)
+The values below are real but were misread: they grew 5, 6, 7, 8 because each deposit also grew the
+position, and each figure is the fee settled at that event.
+
+- **Retracted claim:** `fundingFeeUsd` on every Increase/Decrease/Instant* event is **cumulative since the position was last fully opened** (i.e. since `Position.cumulativeInterestSnapshot` was last reset to match the custody's current `cumulativeInterestRate`) — **not** reset by a deposit/increase that keeps the position open, and **not** a fixed per-update increment.
 - **Evidence:** traced one real, actively-traded position (`63Yk8FrfQWCHEVNg8YFN1QMf3sVSAzWLfk26uSd4vf97`, SOL) across its full lifecycle, which opens, takes several deposits, fully closes, and reopens repeatedly (looks like a bot). Pattern, chronological:
   - **13:15:17** fresh open (`InstantIncreasePositionEvent`) → `fundingFeeUsd: 0`
   - **13:15:21 / :25 / :29 / :33** four deposits ~4s apart, same open cycle → `fundingFeeUsd: 5, 6, 7, 8` — small, monotonically growing, **not reset to 0 by any of these deposits**
   - **14:14:23** full close (`InstantDecreasePositionEvent`, ~59 min after the last deposit, no deposits in between) → `fundingFeeUsd: 6685` — kept growing the whole time since the last deposit, confirming continuous accrual, not deposit-triggered settlement
   - **14:33:39** fresh re-open of the same Position PDA → `fundingFeeUsd: 0` again — confirms the reset happens at **full open**, not at each deposit
   - Pattern repeats identically two more times in the same position's history.
-- **Conclusion for the engine (phase 2), partly wrong, see "A deposit settles the borrow fee" below:** the event field accumulates from open, so Replay's borrow-fee path tracks time since **open**. The further inference that a deposit leaves the Position account unsettled is false.
+- **Retracted conclusion:** that a deposit does not settle borrow fees, and that Replay should track them from open.
 - **Source:** `scripts/diag-funding-history.ts` against real mainnet signature history, 2026-12-01.
-- **Verified:** yes.
 
 ## Price history source — partially answered, plan revised
 - **Claim:** The real-time price Jupiter's program actually reads is a "Doves" aggregator account (program `DoVEsk76QybCEHQGzkvYPWLQu9gzNoZZZt3TPiL597e`, referenced by `Custody.oracle.oracleAccount`/`dovesOracle`/`dovesAgOracle`), itself fed by Pyth Lazer (seen in simulation logs: `"Instruction: UpdateManyWithPythLazer"` then `"Instruction: UpdateAgPrice2"`, then `"Current price: ..."` matching our 1e6 USD scale). This is **not** vanilla Pyth — it's Jupiter's own aggregation layer on top of Pyth Lazer.
@@ -126,8 +128,15 @@ Format per entry:
 - **Claim:** A collateral-only `instantIncreasePosition` collects the outstanding borrow fee from the position's collateral and advances `Position.cumulativeInterestSnapshot` to the current rate. No other fee is charged.
 - **Evidence:** mainnet simulation (nothing signed or sent) with the Position account returned. SOL long `GXKq6mZVuE4PafhkhuYazgnLn7xsTXB4QiZSx98ELpxt`, $2 deposit: collateral 13794.665721 → 13788.713876, which is exactly +2.000030 − 7.951875; logs `Collected fee: 7951875`, `Collateral added in USD: 2000030`; snapshot 1088708791 → 1088729996. BTC short `c9pG9qXCvD4BCFPmswvEnqfUJG2eWMhjY7nX1CELFjB`: collected 0.004235, snapshot advanced.
 - **Consequence:** settling the fee does not move the liquidation price (it leaves collateral and max loss by the same amount). Only the deposit does, by `entry / size` per dollar. The increase quote's `liquidationPriceUsd` differed from this by exactly the collected fee on both positions, so Save does not use it.
-- **Open:** whether a liquidation event's `fundingFeeUsd` includes fees already collected by earlier deposits. If it does, the formula and ledger need checking for positions that took deposits mid-life.
-- **Verified:** yes for settlement (simulation); the open point is not verified.
+- **Verified:** yes (simulation).
+
+## Event fees are per event
+- **Claim:** `feeUsd`, `positionFeeUsd`, `fundingFeeUsd` and `priceImpactFeeUsd` on a position event are what was collected **at that event**. `feeUsd = positionFeeUsd + fundingFeeUsd`. After an increase, collateral = previous + `collateralUsdDelta` − `feeUsd`. A liquidation's `fundingFeeUsd` covers only the time since the position was last changed, so the liquidation-price formula (which uses it) is unaffected.
+- **Evidence:** position `GrGazPobMMhvwsYHiA8w6tizusMNURiWJ7Vg16jAdsV`, opened 25 Nov, one deposit, liquidated 29 Nov (`2TU1yxBq…`). Program logs `Collected fee` 28.963628, 53.817209, 34.674341 match the events' `feeUsd`. 705.018516 − 28.963628 + 140.646403 − 53.817209 = 762.884082, the liquidation's `originalPositionCollateralUsd`, exactly. Deposits 845.664919 = all fees + liquidation fee + price loss. Total borrow fee 53.134874; the liquidation event alone says 2.514189.
+- **Sample:** 60 liquidated trades read from chain (20 single open, 20 with several increases, 20 with decreases): 60/60 reconcile to the cent.
+- **Fixed:** Replay's ledger now sums every event of the trade; its chart starts at the last change.
+- **Statistics:** over 3,127 liquidated trades (7 days of the local full index, 941 changed after open), the median borrow fee is 0.091% of collateral counting the liquidation event only and 0.124% summed over the trade (both ÷ collateral at liquidation). Trades with borrow fees above 10% of it: 0.06% and 0.70%. Total borrow fees are 1.30× the liquidation events' alone. The 1 Dec pitch correction still holds.
+- **Verified:** yes.
 
 ## Borrow fees accrue on the collateral custody
 - **Claim:** The borrow rate that applies to a position is that of `Position.collateralCustody`: the market custody for longs, USDC or USDT for shorts.

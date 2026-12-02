@@ -58,29 +58,34 @@ export interface InsertResult {
   liquidations: number;
 }
 
-export async function insertEventsFromTxs(txs: any[]): Promise<InsertResult> {
+/** The position events in one Helius-parsed transaction, in instruction order. */
+export function decodeEventsFromTx(tx: any): { name: string; data: any }[] {
   const { eventCoder } = deps();
+  const found: { name: string; data: any }[] = [];
+  const walk = (instructions: any[]) => {
+    for (const ix of instructions ?? []) {
+      if (ix.programId === PERPS_PROGRAM_ID_STR && ix.data) {
+        try {
+          const decoded = decodeSelfCpiEvent(eventCoder, Buffer.from(bs58.decode(ix.data)));
+          if (decoded && RELEVANT_EVENTS.has(decoded.name)) found.push(decoded);
+        } catch {
+          /* not decodable with this IDL; skip */
+        }
+      }
+      if (ix.innerInstructions?.length) walk(ix.innerInstructions);
+    }
+  };
+  walk(tx?.instructions);
+  return found;
+}
+
+export async function insertEventsFromTxs(txs: any[]): Promise<InsertResult> {
   const result: InsertResult = { events: 0, liquidations: 0 };
 
   for (const tx of txs) {
     if (!tx?.instructions) continue;
     const blockTime = tx.timestamp ? new Date(tx.timestamp * 1000) : null;
-    const found: { name: string; data: any }[] = [];
-
-    const walk = (instructions: any[]) => {
-      for (const ix of instructions ?? []) {
-        if (ix.programId === PERPS_PROGRAM_ID_STR && ix.data) {
-          try {
-            const decoded = decodeSelfCpiEvent(eventCoder, Buffer.from(bs58.decode(ix.data)));
-            if (decoded && RELEVANT_EVENTS.has(decoded.name)) found.push(decoded);
-          } catch {
-            /* not decodable with this IDL; skip */
-          }
-        }
-        if (ix.innerInstructions?.length) walk(ix.innerInstructions);
-      }
-    };
-    walk(tx.instructions);
+    const found = decodeEventsFromTx(tx);
 
     for (const { name, data: d } of found) {
       if (ONLY_LIQUIDATIONS && name !== "LiquidateFullPositionEvent") continue;

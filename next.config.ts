@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { ACTION_HEADERS } from "./src/chain/actions";
 
 const nextConfig: NextConfig = {
   // Lets a production build go to a separate directory so it can't clobber a running `next dev`.
@@ -8,6 +9,11 @@ const nextConfig: NextConfig = {
   // include files they can statically trace, so without this the deployed functions would not have it.
   outputFileTracingIncludes: {
     "/**/*": ["./src/idl/perpetuals-onchain.json"],
+  },
+
+  // Blink clients fetch public/actions.json cross-origin, so it needs the Actions headers too.
+  async headers() {
+    return [{ source: "/actions.json", headers: Object.entries(ACTION_HEADERS).map(([key, value]) => ({ key, value })) }];
   },
 
   // src/chain, src/data and src/engine are shared with the CLI scripts (run via tsx, whose loader

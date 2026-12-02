@@ -96,7 +96,9 @@ export async function verifySignedSave(positionPubkey: string, signedTxBase64: s
   });
 }
 
-export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: number, capToken?: string | null): Promise<SaveQuote> {
+/** Reads the position and applies the checks every Save request must pass before anything is built:
+ * it exists, is open, is on a supported market, and the amount is within the maximum. */
+export async function loadSaveTarget(positionPubkey: string, requestedAmountUsd: number, capToken?: string | null) {
   const idl = loadIdl();
   const accountsCoder = new BorshAccountsCoder(idl);
   const connection = new Connection(process.env.HELIUS_RPC_URL!, "confirmed");
@@ -128,6 +130,12 @@ export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: n
   if (!(requestedAmountUsd > 0) || requestedAmountUsd > maxUsd) {
     throw new Error(maxIsFromAlert ? `Your alert maximum is $${maxUsd}. Enter that or less.` : `Enter an amount up to $${maxUsd}.`);
   }
+
+  return { connection, position, asset, collateralToken, side, sideStr, owner, maxUsd, maxIsFromAlert };
+}
+
+export async function getSaveQuote(positionPubkey: string, requestedAmountUsd: number, capToken?: string | null): Promise<SaveQuote> {
+  const { connection, position, asset, collateralToken, side, sideStr, owner, maxUsd, maxIsFromAlert } = await loadSaveTarget(positionPubkey, requestedAmountUsd, capToken);
 
   const sizeUsd = BigInt(position.sizeUsd.toString());
   const collateralUsd = BigInt(position.collateralUsd.toString());
