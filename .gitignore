@@ -8,3 +8,6 @@ data/raw-tx/
 next-env.d.ts
 tsconfig.tsbuildinfo
 .next-build/
+.vercel
+.env*
+supabase/
