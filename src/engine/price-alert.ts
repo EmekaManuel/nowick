@@ -33,28 +33,16 @@ export function isPriceAlertDue(distancePct: number, thresholdPct: number, last:
   return nowMs - last.atMs >= REPEAT_MS || distancePct <= last.distancePct / 2;
 }
 
-export function priceAlertText(p: {
-  asset: string;
-  side: Side;
-  leverage: number;
-  liqPriceUsd: number;
+export function priceAlertTopUp(p: {
   markPriceUsd: number;
   distancePct: number;
   thresholdPct: number;
   pricePerDollar: number;
   maxUsd: number;
-}): { text: string; suggestedUsd: number } {
-  const target = p.thresholdPct * TARGET_MULTIPLE;
-  const needed = topUpForDistance(p.distancePct, target, p.markPriceUsd, p.pricePerDollar);
-  const suggestedUsd = Math.min(needed, p.maxUsd);
-  const pct = (v: number) => `${Math.max(v, 0).toFixed(2)}%`;
-  const advice =
-    needed <= p.maxUsd
-      ? `Add $${needed} to widen it to about ${pct(target)}`
-      : `Widening it to ${pct(target)} needs $${needed}, over your $${p.maxUsd} maximum. Adding $${p.maxUsd} widens it to about ${pct(distanceAfterTopUp(p.distancePct, p.maxUsd, p.markPriceUsd, p.pricePerDollar))}`;
-  const text =
-    `${p.asset} ${p.side === 1 ? "long" : "short"} ${p.leverage.toFixed(0)}x: price is ${pct(p.distancePct)} from your liquidation price. ` +
-    `Liquidation $${p.liqPriceUsd.toFixed(2)}, ${p.asset} $${p.markPriceUsd.toFixed(2)}. ` +
-    `${advice}. A fast move can beat you to it`;
-  return { text, suggestedUsd };
+}) {
+  const targetPct = p.thresholdPct * TARGET_MULTIPLE;
+  const neededUsd = topUpForDistance(p.distancePct, targetPct, p.markPriceUsd, p.pricePerDollar);
+  const suggestedUsd = Math.min(neededUsd, p.maxUsd);
+  const afterPct = distanceAfterTopUp(p.distancePct, suggestedUsd, p.markPriceUsd, p.pricePerDollar);
+  return { targetPct, neededUsd, suggestedUsd, afterPct };
 }

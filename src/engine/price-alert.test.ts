@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { distanceToLiquidationPct, distanceAfterTopUp, isPriceAlertDue, priceAlertText, topUpForDistance } from "./price-alert.js";
+import { distanceToLiquidationPct, distanceAfterTopUp, isPriceAlertDue, priceAlertTopUp, topUpForDistance } from "./price-alert.js";
 import { liquidationPrice } from "./liquidation-math.js";
 
 test("distance is measured on the side that liquidates", () => {
@@ -38,12 +38,15 @@ test("repeats after an hour, or sooner only if the gap has halved", () => {
   assert.equal(isPriceAlertDue(0.01, 0, null, 0), false); // 0 turns the warning off
 });
 
-test("the message says what the maximum really buys when it isn't enough", () => {
-  const base = { asset: "BTC", side: 1 as const, leverage: 72, liqPriceUsd: 59_750, markPriceUsd: 60_000, distancePct: 0.4167, thresholdPct: 0.5, pricePerDollar: 12 };
-  const enough = priceAlertText({ ...base, maxUsd: 100 });
-  assert.match(enough.text, /Add \$55 to widen it to about 1\.50%/);
+test("the estimated buffer reflects the actual suggested top-up under either cap", () => {
+  const base = { markPriceUsd: 60_000, distancePct: 0.4167, thresholdPct: 0.5, pricePerDollar: 12 };
+  const enough = priceAlertTopUp({ ...base, maxUsd: 100 });
+  assert.equal(enough.targetPct, 1.5);
+  assert.equal(enough.neededUsd, 55);
   assert.equal(enough.suggestedUsd, 55);
-  const short = priceAlertText({ ...base, maxUsd: 20 });
-  assert.match(short.text, /needs \$55, over your \$20 maximum\. Adding \$20 widens it to about 0\.82%/);
+  assert.equal(enough.afterPct.toFixed(2), "1.52");
+  const short = priceAlertTopUp({ ...base, maxUsd: 20 });
+  assert.equal(short.neededUsd, 55);
   assert.equal(short.suggestedUsd, 20);
+  assert.equal(short.afterPct.toFixed(2), "0.82");
 });

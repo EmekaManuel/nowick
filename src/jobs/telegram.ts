@@ -8,11 +8,16 @@ function api(): string {
   return `https://api.telegram.org/bot${token}`;
 }
 
-export async function sendMessage(chatId: number | string, text: string) {
+type MessageOptions = {
+  parse_mode: "HTML";
+  reply_markup: { inline_keyboard: { text: string; url: string }[][] };
+};
+
+export async function sendMessage(chatId: number | string, text: string, options?: MessageOptions) {
   const res = await fetch(`${api()}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true, ...options }),
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {

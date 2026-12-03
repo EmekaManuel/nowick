@@ -6,7 +6,7 @@ import { pool } from "../data/db.js";
 import { getWatchData, type WatchPosition } from "../data/watch-data.js";
 import { sendMessage } from "./telegram.js";
 import { signCapToken } from "../chain/cap-token.js";
-import { distanceToLiquidationPct, isPriceAlertDue, priceAlertText } from "../engine/price-alert.js";
+import { distanceToLiquidationPct, isPriceAlertDue, priceAlertTopUp } from "../engine/price-alert.js";
 
 const COOLDOWN_HOURS = Number(process.env.ALERT_COOLDOWN_HOURS ?? 6);
 const DRY_RUN = process.env.ALERTS_DRY_RUN === "1";
@@ -21,8 +21,23 @@ interface Subscription {
 }
 
 function formatHours(h: number): string {
-  if (h < 1) return `about ${Math.round(h * 60)} minutes`;
-  return `about ${h < 10 ? h.toFixed(1) : Math.round(h)} hours`;
+  if (h < 1) return `${Math.round(h * 60)} min`;
+  return `${h < 10 ? h.toFixed(1) : Math.round(h)} hr`;
+}
+
+const price = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0 });
+const pct = (value: number) => `${Math.max(value, 0).toFixed(2)}%`;
+
+function alertHeader(title: string, p: WatchPosition, risk: string): string {
+  const asset = p.asset.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return [
+    `<b>${title}</b> · ${asset} ${p.side === 1 ? "long" : "short"} ${p.leverage.toFixed(0)}×`,
+    `<b>${risk}</b>`,
+    "",
+    `Mark: ${price.format(p.markPriceUsd)}`,
+    `Liquidation: ${price.format(p.liquidationPriceUsd)}`,
+  ].join("\n");
 }
 
 /** The signed token ties the link to this subscription, so Save can enforce its maximum. */
@@ -32,13 +47,16 @@ function saveLink(sub: Subscription, position: string, usd: number): string {
   return `${baseUrl}/save/${position}?a=${cap}&usd=${usd}`;
 }
 
-async function deliver(sub: Subscription, text: string): Promise<boolean> {
+async function deliver(sub: Subscription, text: string, button: { text: string; url: string }): Promise<boolean> {
   if (DRY_RUN) {
     console.log(`[alerts] DRY RUN would send to ${sub.chat_id}: ${text}`);
     return false;
   }
   try {
-    await sendMessage(sub.chat_id, text);
+    await sendMessage(sub.chat_id, text, {
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: [[button]] },
+    });
     return true;
   } catch (err) {
     console.error(`[alerts] sendMessage failed for chat ${sub.chat_id}:`, err);
@@ -53,18 +71,28 @@ async function priceAlert(sub: Subscription, p: WatchPosition): Promise<boolean>
   const last = rows[0] ? { distancePct: Number(rows[0].distance_pct), atMs: new Date(rows[0].last_alerted_at).getTime() } : null;
   if (!isPriceAlertDue(distancePct, thresholdPct, last, Date.now())) return false;
 
-  const { text, suggestedUsd } = priceAlertText({
-    asset: p.asset,
-    side: p.side,
-    leverage: p.leverage,
-    liqPriceUsd: p.liquidationPriceUsd,
+  const maxUsd = Number(sub.max_topup_usd);
+  const { targetPct, neededUsd, suggestedUsd, afterPct } = priceAlertTopUp({
     markPriceUsd: p.markPriceUsd,
     distancePct,
     thresholdPct,
     pricePerDollar: p.pricePerDollar,
-    maxUsd: Number(sub.max_topup_usd),
+    maxUsd,
   });
-  if (!(await deliver(sub, `${text} → ${saveLink(sub, p.positionPubkey, suggestedUsd)}`))) return false;
+  const risk = distancePct <= 0 ? "At or past the liquidation price" : `${pct(distancePct)} from liquidation`;
+  const amount = usd.format(suggestedUsd);
+  const text = [
+    alertHeader("Price alert", p, risk),
+    "",
+    `<b>${amount} top-up → ~${pct(afterPct)} buffer</b>`,
+    ...(neededUsd > maxUsd ? [`Your cap is ${amount}. A ${pct(targetPct)} buffer needs ${usd.format(neededUsd)}.`] : []),
+    "",
+    "<i>A fast price move can leave little time to act.</i>",
+  ].join("\n");
+  if (!(await deliver(sub, text, {
+    text: `Review ${amount} top-up`,
+    url: saveLink(sub, p.positionPubkey, suggestedUsd),
+  }))) return false;
   await pool.query(
     `INSERT INTO price_alert_log (chat_id, position_pubkey, distance_pct, last_alerted_at) VALUES ($1,$2,$3,now())
      ON CONFLICT (chat_id, position_pubkey) DO UPDATE SET distance_pct = $3, last_alerted_at = now()`,
@@ -81,17 +109,24 @@ async function feeAlert(sub: Subscription, p: WatchPosition): Promise<boolean> {
   const max = Number(sub.max_topup_usd);
   const needed = Math.ceil(p.topUpForTargetUsd);
   const days = (p.targetHours / 24).toFixed(0);
-  const link = saveLink(sub, p.positionPubkey, needed > 0 ? Math.min(needed, max) : max);
-  const text =
-    `${p.asset} ${p.side === 1 ? "long" : "short"} ${p.leverage.toFixed(0)}x: ${formatHours(p.hoursLeft)} left at current borrow rates. ` +
-    `Liquidation price $${p.liquidationPriceUsd.toFixed(2)}, ${p.asset} $${p.markPriceUsd.toFixed(2)}. ` +
-    (needed <= 0
-      ? `Add collateral → ${link}`
-      : needed <= max
-        ? `Add $${needed} to make it about ${days} days → ${link}`
-        : `About ${days} days needs $${needed}, over your $${max} maximum. Add up to $${max} → ${link}`);
+  const suggestedUsd = needed > 0 ? Math.min(needed, max) : max;
+  const amount = usd.format(suggestedUsd);
+  const text = [
+    alertHeader("Borrow fee alert", p, `~${formatHours(p.hoursLeft)} left at current borrow rates`),
+    ...(needed <= 0 ? [] : [
+      "",
+      needed <= max
+        ? `<b>${amount} top-up → ~${days} days before liquidation</b>`
+        : `About ${days} days would take ${usd.format(needed)}. Your cap is ${amount}.`,
+    ]),
+    "",
+    "<i>Assumes the mark price and borrow rate stay the same.</i>",
+  ].join("\n");
 
-  if (!(await deliver(sub, text))) return false;
+  if (!(await deliver(sub, text, {
+    text: needed > 0 ? `Review ${amount} top-up` : "Review collateral",
+    url: saveLink(sub, p.positionPubkey, suggestedUsd),
+  }))) return false;
   await pool.query(
     `INSERT INTO alert_log (chat_id, position_pubkey, last_alerted_at) VALUES ($1,$2,now())
      ON CONFLICT (chat_id, position_pubkey) DO UPDATE SET last_alerted_at = now()`,
