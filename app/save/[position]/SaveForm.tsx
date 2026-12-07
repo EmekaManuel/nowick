@@ -6,6 +6,7 @@ import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { SaveQuote, SaveSummary } from "../../../src/data/save-data";
 import { distanceToLiquidationPct, topUpForDistance } from "../../../src/engine/price-alert";
+import { BackLink } from "../../components/PageNav";
 
 /** Instant quotes expire quickly on-chain, so an older one is refreshed before signing. */
 const QUOTE_FRESH_MS = 30_000;
@@ -105,6 +106,7 @@ export function SaveForm({ position, cap, initialUsd, summary }: { position: str
 
   return (
     <main className="wrap save">
+      <BackLink />
       <p className="eyebrow">Add collateral</p>
       <h1 className="serif save-title">
         {asset} {side === 1 ? "long" : "short"} {summary.leverage.toFixed(0)}x

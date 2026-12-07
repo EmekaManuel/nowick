@@ -112,7 +112,7 @@ export default async function HomePage() {
         )}
 
         {recent.length > 0 && (
-          <section className="section">
+          <section className="section" id="recent">
             <h2 className="serif" style={{ fontSize: 34, letterSpacing: "-0.02em", fontWeight: 400, marginBottom: 6 }}>
               Recent liquidations
             </h2>

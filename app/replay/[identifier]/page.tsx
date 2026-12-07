@@ -1,6 +1,7 @@
 import { getReplayData } from "../../../src/data/replay-data";
 import { PriceChart } from "../../components/PriceChart";
 import { toChartPoints } from "../../components/chart-points";
+import { BackLink, ReplayNextSteps } from "../../components/PageNav";
 
 function truncate(address: string): string {
   return address.length > 10 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
@@ -13,6 +14,7 @@ export default async function ReplayPage({ params }: { params: Promise<{ identif
   if (!data) {
     return (
       <main className="wrap">
+        <BackLink />
         <h1 style={{ fontSize: 22, marginBottom: 8 }}>Not found</h1>
         <p style={{ color: "var(--muted)" }}>
           No liquidation found for <span className="mono">{identifier}</span>. It may not have been indexed yet — the indexer is still working backward through recent history.
@@ -25,6 +27,7 @@ export default async function ReplayPage({ params }: { params: Promise<{ identif
 
   return (
     <main className="wrap">
+      <BackLink />
       <span className="badge" style={{ marginBottom: 14 }}>
         Replay
       </span>
@@ -72,6 +75,8 @@ export default async function ReplayPage({ params }: { params: Promise<{ identif
           {truncate(data.liquidationSignature)}
         </a>
       </p>
+
+      <ReplayNextSteps />
     </main>
   );
 }

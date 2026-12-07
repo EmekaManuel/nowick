@@ -1,5 +1,6 @@
 import { getSaveSummary } from "../../../src/data/save-data";
 import { SaveForm } from "./SaveForm";
+import { BackLink } from "../../components/PageNav";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export default async function SavePage({ params, searchParams }: Props) {
   } catch (err) {
     return (
       <main className="wrap save">
+        <BackLink />
         <p className="eyebrow">Save</p>
         <h1 className="serif save-title">Can&apos;t open this position</h1>
         <p style={{ color: "var(--muted)" }}>{err instanceof Error ? err.message : "Something went wrong. Try again shortly."}</p>

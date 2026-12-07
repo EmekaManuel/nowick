@@ -1,5 +1,6 @@
 import { getWatchData, type WatchPosition } from "../../../src/data/watch-data";
 import { distanceToLiquidationPct } from "../../../src/engine/price-alert";
+import { BackLink } from "../../components/PageNav";
 
 const distance = (p: WatchPosition) => distanceToLiquidationPct(p.liquidationPriceUsd, p.markPriceUsd, p.side);
 
@@ -22,6 +23,7 @@ export default async function WatchPage({ params }: { params: Promise<{ wallet: 
   } catch {
     return (
       <main className="wrap">
+        <BackLink />
         <h1 style={{ fontSize: 22, marginBottom: 8 }}>Couldn&apos;t load positions</h1>
         <p style={{ color: "var(--muted)" }}>Jupiter&apos;s API didn&apos;t respond for this wallet. Try again shortly.</p>
       </main>
@@ -30,6 +32,7 @@ export default async function WatchPage({ params }: { params: Promise<{ wallet: 
 
   return (
     <main className="wrap">
+      <BackLink />
       <span className="badge" style={{ marginBottom: 12 }}>
         Watch
       </span>
