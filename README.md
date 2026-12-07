@@ -3,6 +3,7 @@
 **A margin call for Jupiter Perps traders: see why a position was liquidated, get a Telegram warning before the next one, and add collateral from the message.**
 
 No Wick reads Jupiter Perps (the perpetual futures exchange on Solana) straight from the chain. It rebuilds each position's liquidation price and every fee taken from its collateral, warns on Telegram when price or fees bring a position close to liquidation, and builds a deposit transaction that the trader signs in their own wallet.
+
 **Status: live on Solana mainnet, with small real amounts.** Replay, Watch and the Telegram alerts run on real mainnet data. Save has sent one real deposit end to end: $0.30 of SOL into the builder's own position on 7 Dec 2026 ([transaction](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB)). Phantom and Solflare currently warn that the site may be malicious; see [Limitations](#limitations).
 
 | | |
