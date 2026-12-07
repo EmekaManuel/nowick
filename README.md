@@ -2,14 +2,14 @@
 
 **A margin call for Jupiter Perps traders: see why a position was liquidated, get a Telegram warning before the next one, and add collateral from the message.**
 
-No Wick reads Jupiter Perps (the perpetual futures exchange on Solana) straight from the chain. It rebuilds each position's liquidation price and every fee taken from its collateral, warns on Telegram when price or fees bring a position close to liquidation, and builds a deposit transaction that the trader signs in their own wallet. **Status: live on Solana mainnet, read-only in practice.** Replay, Watch and the Telegram alerts run on real mainnet data. Save builds and simulates real deposits, but nobody has signed and sent one through No Wick yet, so No Wick has moved no money.
+No Wick reads Jupiter Perps (the perpetual futures exchange on Solana) straight from the chain. It rebuilds each position's liquidation price and every fee taken from its collateral, warns on Telegram when price or fees bring a position close to liquidation, and builds a deposit transaction that the trader signs in their own wallet. **Status: live on Solana mainnet, with small real amounts.** Replay, Watch and the Telegram alerts run on real mainnet data. Save has sent one real deposit end to end: $0.30 of SOL into the builder's own position on 7 Dec 2026 ([transaction](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB)). Phantom and Solflare currently warn that the site may be malicious; see [Limitations](#limitations).
 
 | | |
 |---|---|
 | Live app | [nowick.vercel.app](https://nowick.vercel.app) |
 | Telegram bot | [@NowickSolanaBot](https://t.me/NowickSolanaBot) |
 | Demo video | [Product pitch, 2:10](https://youtu.be/5s7iI_DLoQw) · [Technical walkthrough, 2:07](https://youtu.be/VAzrtXGuryM) |
-| Proof | [docs/CHAIN.md](docs/CHAIN.md): every on-chain fact we rely on, with signatures |
+| Proof | [First Save deposit on mainnet](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB) · [docs/CHAIN.md](docs/CHAIN.md): every on-chain fact we rely on, with signatures |
 | Source | [github.com/EmekaManuel/nowick](https://github.com/EmekaManuel/nowick) |
 
 Built for the Perps and Prediction Markets hackathon (Solana Foundation, Dec 2026). Entered in the main track.
@@ -59,6 +59,8 @@ You should see "BTC moved 0.2%. There was no wick.", a ledger that starts "Where
 **2. Don't trust our site.** Open the same transaction on Solscan:
 [solscan.io/tx/S7AUbELo…Qvtx](https://solscan.io/tx/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx).
 It calls the Jupiter Perps program [`PERPHjGB…qJu`](https://solscan.io/account/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu). Its `LiquidateFullPositionEvent` gives entry price $60,879.32 and trigger price $60,755.19, a 0.204% move. The decoding is written up in [docs/CHAIN.md](docs/CHAIN.md#liquidatefullpositionevent-decode).
+
+**2b. See a real deposit.** [This transaction](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB) is a $0.30 Save deposit sent through No Wick on 7 Dec. Its logs show `Instruction: InstantIncreasePosition` and `Collateral added in USD: 300576`, signed by the owner and by Jupiter's two keepers. If you try Save yourself, Phantom and Solflare will currently warn about the site ([why](#limitations)).
 
 **3. Watch it refuse.** Save's relay endpoint checks a signed transaction again before passing it to Jupiter. Send it junk:
 
@@ -138,7 +140,7 @@ The main track asks one question: "could this be a real product that people will
 | Requirement (the hackathon's own words) | Evidence | Code |
 |---|---|---|
 | "a real user and problem" | Jupiter Perps sends no margin call. In the 7 days to 7 Dec, 7,459 of 13,275 liquidations happened within 2% of entry ([home page](https://nowick.vercel.app)). 3 outside users set Telegram alerts on positions they were watching (our count; we do not publish their wallets). | `db/headline_query.sql`, `src/data/headline-data.ts` |
-| "a working end-to-end demo" | Replay and Watch on live mainnet data. Telegram alerts delivered on 1 and 3 Dec. Save quotes, checks and simulates real deposits on mainnet. **Not yet done:** a deposit signed and sent through No Wick. | `src/jobs/alerts.ts`, `src/data/save-data.ts` |
+| "a working end-to-end demo" | Replay and Watch on live mainnet data. Telegram alerts delivered on 1 and 3 Dec. Save sent a real $0.30 deposit through No Wick's page, our relay check and Jupiter's keepers ([tx](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB), 7 Dec). Done once, by the builder. | `src/jobs/alerts.ts`, `src/data/save-data.ts` |
 | "a reason it belongs on Solana" | Every position change and liquidation is a public program event we decode without asking Jupiter ([Solscan example](https://solscan.io/tx/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx)). The borrow-fee counter sits in custody accounts anyone can read each minute. The fix is a single collateral deposit you sign from a phone. | `src/chain/idl.ts`, `src/jobs/recorder.ts` |
 | "quality of execution" | Liquidation price matches 5,663 real liquidations with a median relative error of 0.0092%. 60 of 60 sampled ledgers reconcile to the cent. 36 offline tests, including 6 kinds of tampered deposit that Save refuses. | `pnpm test`, [Proof](#proof) |
 | "make it clear what's new" | Everything was built during the hackathon. First commit on 1 Dec 2026. | [Disclosure](#disclosure) |
@@ -152,6 +154,7 @@ The main track asks one question: "could this be a real product that people will
 | Formula on two fixed real liquidations | BTC long within $0.31, SOL short within $0.01 | `pnpm test`, `src/engine/liquidation-math.test.ts` |
 | Pre-deposit liquidation price against Jupiter's own API | $73.102696 vs Jupiter's $73.110078 (0.01%), SOL long, 1 Dec | [docs/CHAIN.md](docs/CHAIN.md#phase-5-save--end-to-end-quotevalidatesimulate-confirmed-on-real-positions) |
 | Replay ledger reconciliation | 60 of 60 sampled trades reconcile to the cent | [docs/CHAIN.md](docs/CHAIN.md#event-fees-are-per-event) |
+| **Save, signed and sent**, builder's own SOL long at 1.1x | One `InstantIncreasePosition`, `Collateral added in USD: 300576` ($0.30), co-signed by Jupiter's keepers. Wallet paid 0.004859 SOL including network fees. 7 Dec, 11:49 UTC. | [Solscan](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB) |
 | Save deposit quote, real open SOL short, $2 USDC | Mainnet simulation succeeded (`err: null`), logs `Collateral added in USD: 1999638`. Nothing signed or sent. 1 Dec. | [docs/CHAIN.md](docs/CHAIN.md#collateral-deposit-mechanism-empirical--answered-save-exists-architecture-revised) |
 | A deposit settles the outstanding borrow fee | SOL long, $2 deposit: logs `Collected fee: 7951875`, `Collateral added in USD: 2000030`. Simulation only. | [docs/CHAIN.md](docs/CHAIN.md#a-deposit-settles-the-borrow-fee-corrects-the-1-dec-conclusion-above) |
 | Telegram alert delivered | A real alert for a real open 53x SOL short reached Telegram, 1 Dec. A later live alert was captured for the demo on 3 Dec. | commit `3983b9c` |
@@ -223,13 +226,15 @@ Hosting (Vercel, Supabase, cron-job.org) is described in [docs/DEPLOY.md](docs/D
 | Telegram price and fee warnings | Live. Real alerts delivered on 1 Dec and 3 Dec. 3 outside users so far (our count) |
 | Indexer and recorder | Live, run every 10 min and every 1 min by an external scheduler |
 | Save quote, check and simulation | Live on mainnet for real open positions |
-| Save sign and send | Built. **Never run end to end.** No deposit has been signed and sent through No Wick. |
+| Save sign and send | Live. Run once end to end on mainnet, by the builder, for $0.30 ([tx](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB)). |
 | Save on Phantom mobile | Built (deep link into Phantom). Not tested. |
+| Wallet reputation | Phantom and Solflare flag the site (see Limitations) |
 | Solana Action (blink) | Live endpoint. Not tried in a blink client. |
 
 ## Limitations
 
-- **Save is unproven end to end.** Simulation succeeds, but no real deposit has gone through.
+- **Wallets warn about the site.** On 7 Dec, Solflare (via Blockaid) showed "Scam site detected" and Phantom showed "This dApp could be malicious" for `nowick.vercel.app`, and both blocked the deposit until overridden. We think this is because the site is new, on a shared `vercel.app` domain, names Jupiter, and builds Jupiter Perps transactions. The transaction itself passes our checks and simulation. We have asked both wallets for a review. Until it clears, a normal user would likely stop at this warning.
+- **Save has run end to end once.** One $0.30 deposit from the builder's own wallet. No outside user has used it yet.
 - **Jupiter is trusted for the deposit.** Jupiter's API builds the transaction and its keepers co-sign and send it. We check what we are given, but we depend on Jupiter's endpoint being up.
 - **A blink cannot deposit directly.** The transaction needs Jupiter's keeper signatures, so the Action links out to the Save page. Not every blink client supports external links.
 - **The alert's cap applies only to the alert's link.** Opening Save directly uses the $10,000 ceiling.
@@ -248,7 +253,7 @@ Hosting (Vercel, Supabase, cron-job.org) is described in [docs/DEPLOY.md](docs/D
 - **Traction:** 3 outside users have tried the Telegram bot and set alerts on positions they were watching. This is our own count; we do not publish their wallets. No payments.
 - **Feedback:** these users told us the suggested top-up and the timing of the warnings were accurate, and that they want the warning because Jupiter does not send one. Nothing has shipped from this feedback yet.
 - **Next:**
-  1. Sign and send a real Save deposit end to end, and record the transaction here.
+  1. Clear the wallet warnings: a custom domain, "Jupiter" out of the page title, and reviews with Phantom and Blockaid.
   2. Test Save in Phantom mobile and in a blink client.
   3. Add a second scheduler so alerts survive one failing.
   4. Backfill oracle price history so Replay charts need no estimate.
