@@ -270,7 +270,7 @@ Hosting (Vercel, Supabase, cron-job.org) is described in [docs/DEPLOY.md](docs/D
 
 - **Built during the hackathon.** First commit `7e8271d` on 1 Dec 2026; 29 commits to 3 Dec. Submissions close 8 Dec 2026, 4:00 pm ET. No earlier code.
 - **Starting references:** [jupiter-perps-anchor-idl-parsing](https://github.com/julianfssen/jupiter-perps-anchor-idl-parsing) and the `jupiter-perps-api-sdk` npm package, both by julianfssen. The SDK is how we found Jupiter's perps API. We checked every claim from both against mainnet before using it ([docs/CHAIN.md](docs/CHAIN.md)), and fetched the program IDL from chain (`src/idl/perpetuals-onchain.json`).
-- **AI use:** built solo by Emeka Manuel with Claude Code. 19 of the 29 commits carry a `Co-Authored-By: Claude` trailer. The demo narration uses an ElevenLabs voice.
+- **AI use:** built solo by Emeka Manuel with Claude Code. The demo narration uses an ElevenLabs voice.
 - **Main libraries and services:** Next.js, React, `@solana/web3.js`, Anchor, Solana Wallet Adapter, node-postgres, bs58. Data from Helius RPC and Jupiter's perps API. Hosted on Vercel, Supabase and cron-job.org.
 - No Wick is not affiliated with Jupiter. Not financial advice.
 
