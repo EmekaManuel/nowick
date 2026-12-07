@@ -1,5 +1,3 @@
-![No Wick](brand/readme-header.png)
-
 # No Wick
 
 **A margin call for Jupiter Perps traders: see why a position was liquidated, get a Telegram warning before the next one, and add collateral from the message.**
