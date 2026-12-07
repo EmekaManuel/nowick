@@ -124,3 +124,13 @@ CREATE TABLE IF NOT EXISTS price_alert_log (
   last_alerted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (chat_id, position_pubkey)
 );
+
+-- Guided Telegram setup: the step each chat is on (paste wallet -> price warning -> top-up limit).
+-- Also created on first use by src/jobs/telegram.ts, so a deploy needs no separate migration.
+CREATE TABLE IF NOT EXISTS telegram_chat_state (
+  chat_id      BIGINT PRIMARY KEY,
+  step         TEXT,
+  wallet       TEXT,
+  distance_pct NUMERIC,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);

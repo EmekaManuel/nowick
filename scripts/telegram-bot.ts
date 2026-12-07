@@ -4,7 +4,7 @@
 import "dotenv/config";
 import { pool } from "../src/data/db.js";
 import { alertsOnce } from "../src/jobs/alerts.js";
-import { handleCommand, telegramApi } from "../src/jobs/telegram.js";
+import { handleUpdate, telegramApi } from "../src/jobs/telegram.js";
 import { sleep } from "../src/jobs/util.js";
 
 async function getOffset(): Promise<number | undefined> {
@@ -24,15 +24,13 @@ async function pollUpdates() {
   let offset = await getOffset();
   while (true) {
     try {
-      const res = await fetch(`${telegramApi()}/getUpdates?timeout=30${offset ? `&offset=${offset}` : ""}`, { signal: AbortSignal.timeout(40_000) });
+      const res = await fetch(`${telegramApi()}/getUpdates?timeout=30&allowed_updates=${encodeURIComponent('["message","callback_query"]')}${offset ? `&offset=${offset}` : ""}`, { signal: AbortSignal.timeout(40_000) });
       const data = await res.json();
       for (const update of data.result ?? []) {
         const next: number = update.update_id + 1;
         offset = next;
         await setOffset(next);
-        const text = update.message?.text;
-        const chatId = update.message?.chat?.id;
-        if (text && chatId) await handleCommand(chatId, text).catch((err) => console.error("command handler failed:", err));
+        await handleUpdate(update).catch((err) => console.error("update handler failed:", err));
       }
     } catch (err) {
       console.error("pollUpdates failed, retrying:", err instanceof Error ? err.message : err);

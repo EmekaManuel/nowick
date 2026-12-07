@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleCommand } from "../../../../src/jobs/telegram";
+import { handleUpdate } from "../../../../src/jobs/telegram";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -18,12 +18,7 @@ export async function POST(req: NextRequest) {
   }
 
   const update = await req.json().catch(() => null);
-  const text: unknown = update?.message?.text;
-  const chatId: unknown = update?.message?.chat?.id;
-
-  if (typeof text === "string" && typeof chatId === "number") {
-    // Always answer 200 once authenticated: a non-2xx makes Telegram retry the same update.
-    await handleCommand(chatId, text).catch((err) => console.error("telegram command failed:", err));
-  }
+  // Always answer 200 once authenticated: a non-2xx makes Telegram retry the same update.
+  await handleUpdate(update).catch((err) => console.error("telegram update failed:", err));
   return NextResponse.json({ ok: true });
 }
