@@ -164,6 +164,44 @@ export async function insertEventsFromTxs(txs: any[]): Promise<InsertResult> {
 const FWD_NEWEST = "fwd_newest"; // newest signature that is fully covered, contiguously back to the old data
 const FWD_PENDING = "fwd_pending_newest"; // tip of an in-progress catch-up, promoted to FWD_NEWEST when it completes
 const FWD_RESUME = "fwd_resume_before"; // where the in-progress catch-up should continue from
+const FWD_HEAD = "fwd_head"; // newest signature covered contiguously down to the in-progress catch-up's tip
+const HEAD_MAX_PAGES = 10; // 1,000 signatures: about 15 minutes of Perps activity at 66 a minute (7 Dec)
+
+/**
+ * Newest-first pass, run before the catch-up: indexes from the chain tip down to the newest signature
+ * already covered, so fresh liquidations are stored within one run even while an older gap is being
+ * filled. If the gap at the head is wider than one pass, the newest pages are still stored and the
+ * catch-up covers the rest after it is promoted (re-reading those pages, which inserts nothing twice).
+ */
+async function indexHead(out: ForwardResult, deadline: number): Promise<void> {
+  const { connection } = deps();
+  const newest = await getState(FWD_NEWEST);
+  const pending = await getState(FWD_PENDING);
+  const until = (await getState(FWD_HEAD)) ?? pending ?? newest;
+  if (!until) return;
+
+  let before: string | undefined;
+  let top: string | undefined;
+  for (let page = 0; page < HEAD_MAX_PAGES && Date.now() < deadline; page++) {
+    const sigs = await withRetry(() => connection.getSignaturesForAddress(PERPS_PROGRAM_ID, { limit: 100, before, until }));
+    if (sigs.length > 0) {
+      top ??= sigs[0].signature;
+      const succeeded = sigs.filter((s) => !s.err).map((s) => s.signature);
+      const r = await insertEventsFromTxs(succeeded.length ? await fetchParsedTxs(succeeded) : []);
+      out.batches++;
+      out.events += r.events;
+      out.liquidations += r.liquidations;
+      before = sigs[sigs.length - 1].signature;
+    }
+    if (sigs.length < 100) {
+      // Reached `until`: everything from the tip down to it is stored.
+      if (!top) return;
+      if (pending) await setState(FWD_HEAD, top);
+      else await setState(FWD_NEWEST, top);
+      return;
+    }
+  }
+}
 
 export interface ForwardResult {
   batches: number;
@@ -193,14 +231,21 @@ export async function indexForwardOnce(budgetMs: number): Promise<ForwardResult>
     await setState(FWD_NEWEST, newest);
   }
 
+  const deadline = Date.now() + budgetMs;
+  await indexHead(out, Date.now() + budgetMs / 2);
+
+  newest = (await getState(FWD_NEWEST)) ?? newest;
   let pendingNewest = await getState(FWD_PENDING);
   let before = await getState(FWD_RESUME);
-  const deadline = Date.now() + budgetMs;
 
   while (Date.now() < deadline) {
     const sigs = await withRetry(() => connection.getSignaturesForAddress(PERPS_PROGRAM_ID, { limit: 100, before, until: newest }));
     if (sigs.length === 0) {
-      if (pendingNewest) await setState(FWD_NEWEST, pendingNewest);
+      // The catch-up is complete. If the head pass already covered everything above it, the
+      // covered stretch now runs all the way up to where the head pass reached.
+      const top = (await getState(FWD_HEAD)) ?? pendingNewest;
+      if (top) await setState(FWD_NEWEST, top);
+      await setState(FWD_HEAD, null);
       await setState(FWD_PENDING, null);
       await setState(FWD_RESUME, null);
       out.caughtUp = true;
