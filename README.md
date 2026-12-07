@@ -10,7 +10,7 @@ No Wick reads Jupiter Perps (the perpetual futures exchange on Solana) straight 
 |---|---|
 | Live app | [nowick.vercel.app](https://nowick.vercel.app) |
 | Telegram bot | [@NowickSolanaBot](https://t.me/NowickSolanaBot) |
-| Demo video | [Product pitch, 2:10](https://youtu.be/5s7iI_DLoQw) · [Technical walkthrough, 2:07](https://youtu.be/VAzrtXGuryM) |
+| Demo video | [Product pitch, 2:36](https://youtu.be/Ai1zSWlhDOY) · [Technical walkthrough, 2:41](https://youtu.be/PBQ4dl7tH1E) |
 | Proof | [First Save deposit on mainnet](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB) · [docs/CHAIN.md](docs/CHAIN.md): every on-chain fact we rely on, with signatures |
 | Source | [github.com/EmekaManuel/nowick](https://github.com/EmekaManuel/nowick) |
 
@@ -24,7 +24,7 @@ Judging? Start at [Check it yourself](#check-it-yourself).
 
 ## The problem
 
-A trader opens a BTC long on Jupiter Perps at about 210x. Jupiter sends no margin call. Fees come out of collateral as they are charged: an opening fee, a borrow fee every hour, and a closing fee. Each dollar taken moves the liquidation price toward the market. In [our example](https://nowick.vercel.app/replay/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx), BTC moved 0.2% in 8 minutes and the position was gone. A $5 top-up would have kept it open. On the live home page on 7 Dec 2026, **7,459 of 13,275 Jupiter liquidations in the past 7 days (56.2%) happened within 2% of the entry price.**
+A trader opens a BTC long on Jupiter Perps at about 210x. Jupiter sends no margin call. Fees come out of collateral as they are charged: an opening fee, a borrow fee every hour, and a closing fee. Each dollar taken moves the liquidation price toward the market. In [our example](https://nowick.vercel.app/replay/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx), BTC moved 0.2% in 8 minutes and the position was gone. A $5 top-up would have kept it open. On the live home page on 8 Dec 2026, **8,192 of 14,275 Jupiter liquidations in the past 7 days (57.4%) happened within 2% of the entry price.**
 
 ## The headline result
 
@@ -141,7 +141,7 @@ The main track asks one question: "could this be a real product that people will
 
 | Requirement (the hackathon's own words) | Evidence | Code |
 |---|---|---|
-| "a real user and problem" | Jupiter Perps sends no margin call. In the 7 days to 7 Dec, 7,459 of 13,275 liquidations happened within 2% of entry ([home page](https://nowick.vercel.app)). 3 outside users set Telegram alerts on positions they were watching (our count; we do not publish their wallets). | `db/headline_query.sql`, `src/data/headline-data.ts` |
+| "a real user and problem" | Jupiter Perps sends no margin call. In the 7 days to 8 Dec, 8,192 of 14,275 liquidations happened within 2% of entry ([home page](https://nowick.vercel.app)). 3 outside users set Telegram alerts on positions they were watching (our count; we do not publish their wallets). | `db/headline_query.sql`, `src/data/headline-data.ts` |
 | "a working end-to-end demo" | Replay and Watch on live mainnet data. Telegram alerts delivered on 1 and 3 Dec. Save sent a real $0.30 deposit through No Wick's page, our relay check and Jupiter's keepers ([tx](https://solscan.io/tx/4WFbRv2idujurJHHUHBxtZTAbjos9nYnUjM1Cc3z8VcWgQizkHj8BYsNpBHWKy3fHZy4DzAcw6wUtUFCpPWNhxWB), 7 Dec). Done once, by the builder. | `src/jobs/alerts.ts`, `src/data/save-data.ts` |
 | "a reason it belongs on Solana" | Every position change and liquidation is a public program event we decode without asking Jupiter ([Solscan example](https://solscan.io/tx/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx)). The borrow-fee counter sits in custody accounts anyone can read each minute. The fix is a single collateral deposit you sign from a phone. | `src/chain/idl.ts`, `src/jobs/recorder.ts` |
 | "quality of execution" | Liquidation price matches 5,663 real liquidations with a median relative error of 0.0092%. 60 of 60 sampled ledgers reconcile to the cent. 36 offline tests, including 6 kinds of tampered deposit that Save refuses. | `pnpm test`, [Proof](#proof) |
@@ -181,7 +181,7 @@ Read from the [home page](https://nowick.vercel.app). These figures update as th
 
 | Finding | Value |
 |---|---|
-| Liquidations in the past 7 days within 2% of entry price | 56.2% (7,459 of 13,275) |
+| Liquidations in the past 7 days within 2% of entry price | 57.4% (8,192 of 14,275) |
 | Median time a liquidated position had been open | 1.1 h (48.8% under an hour, 20.4% over a day) |
 | Median borrow fee charged at liquidation, as a share of remaining collateral | 0.04% |
 
