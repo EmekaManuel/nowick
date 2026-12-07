@@ -1,72 +1,48 @@
 ![No Wick](brand/readme-header.png)
 
-<div align="center">
-
 # No Wick
 
-### The margin call Jupiter Perps doesn't send
+**A margin call for Jupiter Perps traders: see why a position was liquidated, get a Telegram warning before the next one, and add collateral from the message.**
 
-[![Network](https://img.shields.io/badge/Network-Solana_Mainnet-black?logo=solana)](https://solscan.io/account/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu)
-[![Markets](https://img.shields.io/badge/Markets-SOL_%7C_ETH_%7C_BTC-blue)](#what-it-does)
-[![Tests](https://img.shields.io/badge/Tests-36_passing-success)](src)
-[![Web](https://img.shields.io/badge/Web-nowick.vercel.app-black?logo=vercel)](https://nowick.vercel.app)
-[![Telegram](https://img.shields.io/badge/Telegram-@NowickSolanaBot-26A5E4?logo=telegram&logoColor=white)](https://t.me/NowickSolanaBot)
+No Wick reads Jupiter Perps (the perpetual futures exchange on Solana) straight from the chain. It rebuilds each position's liquidation price and every fee taken from its collateral, warns on Telegram when price or fees bring a position close to liquidation, and builds a deposit transaction that the trader signs in their own wallet. **Status: live on Solana mainnet, read-only in practice.** Replay, Watch and the Telegram alerts run on real mainnet data. Save builds and simulates real deposits, but nobody has signed and sent one through No Wick yet, so No Wick has moved no money.
 
-<br/>
+| | |
+|---|---|
+| Live app | [nowick.vercel.app](https://nowick.vercel.app) |
+| Telegram bot | [@NowickSolanaBot](https://t.me/NowickSolanaBot) |
+| Demo video | [Product pitch, 2:10](https://youtu.be/5s7iI_DLoQw) · [Technical walkthrough, 2:07](https://youtu.be/VAzrtXGuryM) |
+| Proof | [docs/CHAIN.md](docs/CHAIN.md): every on-chain fact we rely on, with signatures |
+| Source | [github.com/EmekaManuel/nowick](https://github.com/EmekaManuel/nowick) |
 
-**[Live App](https://nowick.vercel.app)** · **[Telegram Bot](https://t.me/NowickSolanaBot)** · **[Verified On-Chain Facts](docs/CHAIN.md)** · **[Build Plan](docs/PLAN.md)** · **[Deploy Guide](docs/DEPLOY.md)**
+Built for the Perps and Prediction Markets hackathon (Solana Foundation, Dec 2026). Entered in the main track.
 
----
+**Contents:** [Problem](#the-problem) · [Result](#the-headline-result) · [What it does](#what-it-does) · [Check it yourself](#check-it-yourself) · [How it works](#how-it-works) · [Judging criteria](#judging-criteria) · [Proof](#proof) · [Run it](#run-it) · [Status](#status-what-is-real-and-what-is-not-yet) · [Limitations](#limitations) · [Disclosure](#disclosure)
 
-</div>
-
-> **Status, honestly stated.** Replay, Watch and the Telegram bot run against real Solana mainnet data. **Save** builds, checks and simulates a real collateral deposit on real positions, but **no one has yet signed and sent one through No Wick**, and it has not been tested in Phantom mobile. Background work depends on one free external scheduler, so alerts stop if it does. See [Known Limits](#known-limits).
-
-## Executive Pitch
-
-### The Problem: Liquidation Arrives Without a Warning
-
-Jupiter Perps does not prompt traders to add collateral before a position is liquidated. Fees come out of collateral, including an hourly borrow fee on the SOL, ETH and BTC markets, and every dollar taken moves the liquidation price closer to the market.
-
-Afterwards, the trader is left asking why a position vanished when the price barely moved.
-
-### The Solution: Replay, Watch, Save
-
-- **Replay.** Paste a liquidated position or transaction. See the liquidation price against the market and a ledger of where every dollar of collateral went: fees versus price move.
-- **Watch.** Paste a wallet. See how far the price is from each position's liquidation price, and the hours left before borrow fees alone would close that gap.
-- **Save.** A Telegram warning states the distance or the hours left and the top-up needed, and links to a page that builds one transaction: add collateral to your own position. You sign it in your own wallet.
-
-Two warnings, checked every minute: **price** (the market is within your distance of the liquidation price, 0.5% by default, repeated hourly or sooner if the gap halves) and **fees** (borrow fees alone leave fewer hours than your threshold). On high leverage the price warning is the one that fires; borrow fees take days or weeks.
+Judging? Start at [Check it yourself](#check-it-yourself).
 
 ---
 
-## What the Data Says
+## The problem
 
-Measured from indexed on-chain liquidation events, 7-day window, read from the live site on 2 December 2026. The index held about six days of history at that point.
+A trader opens a BTC long on Jupiter Perps at about 210x. Jupiter sends no margin call. Fees come out of collateral as they are charged: an opening fee, a borrow fee every hour, and a closing fee. Each dollar taken moves the liquidation price toward the market. In [our example](https://nowick.vercel.app/replay/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx), BTC moved 0.2% in 8 minutes and the position was gone. A $5 top-up would have kept it open. On the live home page on 7 Dec 2026, **7,459 of 13,275 Jupiter liquidations in the past 7 days (56.2%) happened within 2% of the entry price.**
 
-| Finding | Value |
-| :--- | :--- |
-| Liquidations where price was within 2% of entry | **84.8%** |
-| Median time a liquidated position had been open | **1.5 hours** |
-| Median borrow fee over the whole trade, as a share of collateral at liquidation ¹ | **0.12%** |
+## The headline result
 
-¹ Summed over every event of 3,127 liquidated trades in the full local index. The live site shows a lower figure (about 0.09%) that counts only the fee charged at liquidation, because the hosted database stores liquidations only.
+**We rebuild Jupiter's liquidation price from public chain data alone, and it matches the real trigger price closely.** Across 5,663 real liquidations indexed from 21 Nov to 2 Dec 2026, the median relative error is **0.0092%** (90th percentile 0.056%, worst 0.60%). In dollars, 2,218 are within $0.01 and 3,767 within $0.10. Dollar error grows with the asset price, so BTC positions show the largest gaps. We re-ran this on 7 Dec with `pnpm test-formula`. It needs a Helius key and the local index ([script](scripts/test-formula-against-indexed.ts)).
 
-**What this does not show.** Most of these liquidations were not caused by borrow fees. They were typically short-lived, highly leveraged positions that a small move wiped out. Borrow-fee creep is real and measurable, but it decides the outcome mainly for positions held for days, which is what Watch is for.
+**Replay's collateral ledger adds up.** In 60 sampled liquidated trades, including ones with later deposits and partial closes, every dollar deposited is matched to a fee, the price move or the remainder, and all 60 agree with the program's own collateral figures to the cent ([docs/CHAIN.md, "Event fees are per event"](docs/CHAIN.md#event-fees-are-per-event)).
 
----
+## What it does
 
-## What It Does
+| Who | What they can do |
+|---|---|
+| A trader who was liquidated | Paste the position or transaction into **Replay**. See the price against the liquidation price, and a ledger of where every dollar of collateral went. |
+| A trader with open positions | Paste a wallet into **Watch**. See each position's distance from liquidation, the hours until borrow fees alone would close that gap, and a suggested top-up. |
+| A trader who wants warnings | Send `/watch <wallet>` to the Telegram bot. Get a **price** warning (the market is within 0.5% of the liquidation price by default) and a **fee** warning (borrow fees leave fewer hours than you set). Both are checked every minute. |
+| The same trader, after an alert | Tap the link to **Save**. It builds one transaction that only adds collateral to your own position, checks it, simulates it, and shows the new liquidation price. You sign in your own wallet. |
+| A wallet or blink client | `GET /api/actions/save/<position>` is a Solana Action (the standard behind "blinks", shareable transaction links). It checks that the connecting wallet owns the position, then sends you to the Save page. |
 
-| Route | What you get |
-| :--- | :--- |
-| [`/`](https://nowick.vercel.app) | Live statistics, a real example chart and recent liquidations |
-| `/replay/<position or signature>` | Summary line, price and liquidation-price chart, collateral ledger, smallest surviving top-up, share image |
-| `/watch/<wallet>` | Open positions with leverage, liquidation price, distance from it, hours left and a suggested top-up |
-| `/save/<position>` | Distance from liquidation, a live estimate of what each amount buys, a checked and simulated quote, wallet signature. On phones without a wallet, a link into Phantom |
-| `/api/actions/save/<position>` | Solana Actions endpoint that checks the wallet and hands off to the Save page (mapped in `/actions.json`) |
-
-### Telegram
+Telegram commands:
 
 ```
 /watch <wallet> [fee warning hours, default 6] [max top-up $, default 50] [price warning %, default 0.5, 0 = off]
@@ -74,154 +50,232 @@ Measured from indexed on-chain liquidation events, 7-day window, read from the l
 /list
 ```
 
----
+## Check it yourself
 
-## How It Was Verified
+About 5 minutes. No keys, no wallet, no funds.
 
-Every layout and formula was checked against mainnet before being relied on. Sources and signatures are logged in [docs/CHAIN.md](docs/CHAIN.md).
+**1. See a finished result.** Open a Replay of a real BTC liquidation from 1 Dec 2026:
+[nowick.vercel.app/replay/S7AUbELo…Qvtx](https://nowick.vercel.app/replay/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx).
+You should see "BTC moved 0.2%. There was no wick.", a ledger that starts "Where your $18.25 went" (position fees $4.03, price impact $0.67, borrow fees $0.01, liquidation fee $6.70, price move $6.85, remaining $0.00), and "The smallest top-up that would have survived: $5."
 
-| Check | Result |
-| :--- | :--- |
-| Liquidation-price formula against 279 real liquidations | Median relative error **0.009%**, 90th percentile **0.049%**, worst **0.179%** |
-| Same sample in dollars | 97 within $0.01, 178 within $0.10. Dollar error grows with asset price |
-| Long and short sides | Both reproduced on real events |
-| Collateral deposit | Quotes for real long and short positions simulated successfully on mainnet, nothing signed or sent |
-| Save's transaction check | Accepts captured real deposits; refuses a changed amount, an added transfer, an unknown program or a different position |
-| Borrow fee behaviour | Accrues on the collateral custody (USDC or USDT for shorts). A deposit collects what is outstanding |
-| Replay's ledger | 60 sampled liquidations, including ones with later deposits and partial closes, reconcile to the cent against the program's collateral figures |
+**2. Don't trust our site.** Open the same transaction on Solscan:
+[solscan.io/tx/S7AUbELo…Qvtx](https://solscan.io/tx/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx).
+It calls the Jupiter Perps program [`PERPHjGB…qJu`](https://solscan.io/account/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu). Its `LiquidateFullPositionEvent` gives entry price $60,879.32 and trigger price $60,755.19, a 0.204% move. The decoding is written up in [docs/CHAIN.md](docs/CHAIN.md#liquidatefullpositionevent-decode).
 
-```
-maxLoss  = size / maxLeverage + positionFee + borrowFee
-liqPrice = entry ∓ |collateral − maxLoss| × entry / size     (− long, + short)
-```
-
-### What Is Exact and What Is Estimated
-
-- **Exact, from the chain:** entry price, trigger price, size, collateral, fees, liquidation time. The ledger adds up every event from the trade's open; if it cannot read or reconcile them, the page says it covers the liquidation only.
-- **Exact where recorded:** the borrow-fee path between recorder snapshots.
-- **Estimated:** the path where no snapshot exists. It is drawn dashed and anchored to the on-chain fee total.
-- **Approximate:** the market price line usually has only the entry and trigger points. Recorded prices come from Jupiter's market API, not its on-chain oracle.
-- **Assumed:** Replay's line uses the closing fee and price impact charged at liquidation for the whole stretch, so it moves only with borrow fees.
-- **Projected:** hours left assumes the borrow rate of the past hour continues and the price holds still.
-- **Live:** the price warning uses Jupiter's current mark and liquidation price. It is checked once a minute, so a fast move can liquidate before a message arrives.
-
----
-
-## Architecture
-
-```mermaid
-flowchart TD
-    subgraph S1["1. Chain Data"]
-        A["Jupiter Perps Program"] -->|Self-CPI Events| B["Indexer"]
-        A -->|Custody Accounts| C["Recorder"]
-        B --> D[("Postgres")]
-        C --> D
-    end
-
-    subgraph S2["2. Engine, Pure Functions"]
-        D --> E["Liquidation Price and Fee Path"]
-        E --> F["Ledger, Hours Left, Top-Up"]
-    end
-
-    subgraph S3["3. Surfaces"]
-        F --> G["Replay and Watch Pages"]
-        F --> H["Telegram Alerts"]
-    end
-
-    subgraph S4["4. Save"]
-        H -->|Link| I["Save Page"]
-        I -->|Request Quote| J["Jupiter Perps API"]
-        J --> K["Decode, Check and Simulate"]
-        K --> L["User Signs in Own Wallet"]
-        L -->|Keeper Co-Signature| J
-        J --> A
-    end
-```
-
-| Layer | Hosted On |
-| :--- | :--- |
-| Web app, API routes, Telegram webhook | Vercel |
-| Postgres | Supabase |
-| Recorder and alerts (every minute), indexer (every 10) | cron-job.org calling [`/api/cron/tick`](app/api/cron/tick/route.ts) on Vercel |
-
----
-
-## Why Solana
-
-- **The history is public.** Position changes and liquidations are program events anyone can rebuild and check without asking Jupiter.
-- **State is readable live.** Custody accounts expose the borrow-fee accumulator that drives the projection.
-- **A warning can be answered.** The deposit is a single signed transaction, cheap and fast enough to act on from a chat message.
-
----
-
-## Save Safety Rules
-
-- No Wick never holds funds or private keys.
-Before showing a transaction, and again before relaying a signed one, the server checks it instruction by instruction ([validate-save-tx.ts](src/chain/validate-save-tx.ts)):
-
-- Exactly one Jupiter Perps instruction: `instantIncreasePosition`, size change zero, on the expected position, owned by the expected wallet, funded from that wallet's own token account.
-- The deposit inside the transaction equals the amount requested, to the base unit. For SOL collateral the wrapping transfer must match it too.
-- Only the other instructions seen in real Jupiter deposits are allowed: compute budget (priority fee capped at 0.005 SOL), signature verification, Jupiter's oracle update (never with your accounts) and wrapped SOL setup and close. Anything else is refused.
-- Amounts are capped. A link from a Telegram alert is signed and enforces the maximum you set with `/watch`; other entry points have a $10,000 ceiling. The relay check allows 2% for price movement.
-- The quote is simulated against mainnet before it is shown.
-- Jupiter's keeper accounts co-sign; the transaction is completed through Jupiter's own execute endpoint.
-
-Review the transaction in your wallet before signing.
-
----
-
-## Known Limits
-
-- Save has not been signed and sent end to end, and has not been tested on Phantom mobile.
-- You cannot deposit inside a blink. The transaction needs Jupiter's keeper signatures, which only Jupiter's execute endpoint adds, so the Solana Action returns an external link to the Save page. It has not been tried in a blink client, and not every client may support external-link actions.
-- The alert maximum applies to the alert's link. Opening Save without it uses the $10,000 ceiling.
-- Replay's chart starts at the last change to a position; earlier stretches are in the ledger but not drawn. Trades with more than 600 transactions get a liquidation-only ledger.
-- Replay covers only liquidations the indexer has stored.
-- Watch's rate range spans only the recorder history available, at most 14 days on the hosted database.
-- Beta markets and other venues are out of scope, as are opening, closing and resizing trades.
-
----
-
-## Local Development
-
-Requires Node (see [.nvmrc](.nvmrc)), pnpm, Postgres and a Helius API key.
+**3. Watch it refuse.** Save's relay endpoint checks a signed transaction again before passing it to Jupiter. Send it junk:
 
 ```bash
+curl -s -X POST -H 'content-type: application/json' \
+  -d '{"signedTxBase64":"AAAA","rawAmount":"1"}' \
+  https://nowick.vercel.app/api/save/DR8CRsTQepbMyAntqnPLxXTZ5XZ4MNZiar8BMh34wvNM/execute
+# {"error":"Refusing to relay: Reached end of buffer unexpectedly"}
+```
+
+Step 4 below runs the full set of refusals against tampered copies of real Jupiter deposit transactions.
+
+**4. Run the checks locally.** The tests use real mainnet transactions saved as fixtures, so they need no keys and no `.env`:
+
+```bash
+git clone https://github.com/EmekaManuel/nowick && cd nowick
 pnpm install
-cp .env.example .env     # fill in Helius, DATABASE_URL, Telegram token
-pnpm db:migrate
-pnpm dev                 # web app on http://localhost:3000
+pnpm test
 ```
 
+You should see `ℹ tests 36`, `ℹ pass 36`, `ℹ fail 0`. Tests to look for:
+- `liquidationPrice reproduces the real BTC long liquidation within $0.31`
+- `buildLedger accounts for every dollar of a trade with a later deposit`
+- `token: refuses an added transfer of the owner's SOL`
+- `sol: refuses redirecting the SOL wrap to someone else`
+
+## How it works
+
+```
+ Jupiter Perps program (Solana mainnet)
+   |  position events                 |  custody accounts (borrow rate)
+   v                                  v
+ indexer, every 10 min           recorder, every 1 min
+   \                                 /
+    +--------> Postgres <-----------+
+                  |
+                  v
+ engine: liquidation price, fee path, hours left, top-up
+     |                    |                     |
+  Replay, Watch      Telegram alerts ----> Save page
+                                              |
+              Jupiter quote -> our check + simulation -> your wallet signs
+                                              |
+                     Jupiter co-signs and sends (/transaction/execute)
+```
+
+1. **Index.** The indexer reads Jupiter Perps events (increase, decrease, liquidate) from mainnet. Jupiter emits them as Anchor self-CPI events (event data passed to the program's own log instruction), which carry an extra 8-byte tag before the event ID. `src/jobs/indexer.ts`, `src/chain/idl.ts`.
+2. **Record.** Every minute the recorder reads the custody accounts (Jupiter's per-asset pool accounts for SOL, ETH, BTC, USDC and USDT) for their cumulative borrow rate, plus market prices from Jupiter's API. `src/jobs/recorder.ts`.
+3. **Compute.** Pure functions turn that into a liquidation price, a fee path, hours left and a top-up. `src/engine/liquidation-math.ts`, `src/engine/borrow-rate.ts`, `src/engine/replay.ts`, `src/engine/price-alert.ts`.
+
+   ```
+   maxLoss  = size / maxLeverage + positionFee + borrowFee
+   liqPrice = entry ∓ |collateral − maxLoss| × entry / size     (− long, + short)
+   ```
+
+4. **Warn.** Each minute, alerts check every subscription against the price and fee thresholds. A warning repeats hourly, or sooner if the gap halves. `src/jobs/alerts.ts`, `src/jobs/telegram.ts`.
+5. **Save.** Our server asks Jupiter's API for a deposit transaction, decodes it instruction by instruction, simulates it on mainnet, and only then shows it. The user signs. The server checks the signed transaction again, then posts it to Jupiter's execute endpoint. Jupiter's keepers (its own signing services) add their co-signatures and send it. `src/data/save-data.ts`, `src/chain/validate-save-tx.ts`, `app/api/save/[position]/execute/route.ts`.
+6. **Schedule.** One external scheduler (cron-job.org) calls `app/api/cron/tick/route.ts` on Vercel every minute. The tick runs the recorder and alerts each minute and the indexer every 10 minutes. `src/jobs/tick.ts`.
+
+### Save's transaction check
+
+No Wick never holds funds or keys. Before it shows a transaction, and again before it relays a signed one, `src/chain/validate-save-tx.ts` requires:
+
+- exactly one Jupiter Perps instruction: `instantIncreasePosition`, with zero size change, on the expected position, owned by the expected wallet, funded from that wallet's own token account
+- a deposit equal to the requested amount, to the base unit (for SOL, the wrapping transfer must match too)
+- no other instructions except those seen in real Jupiter deposits: compute budget (priority fee capped at 0.005 SOL), signature verification, Jupiter's oracle update (which must not touch your accounts), and wrapped-SOL setup and close
+- an amount within the cap: the maximum you set with `/watch` for links from alerts (signed with `src/chain/cap-token.ts`), otherwise $10,000, with 2% allowed for price movement at relay
+
+Anything else is refused with a reason, for example `Refusing this transaction: it would change your position size` or `Refusing this transaction: unrecognised program <id>`.
+
+## Judging criteria
+
+We entered the **main track** ($50,000, awarded by the Solana Foundation). No sponsor bounty applies: the only prize bounty is for PREDICT's pm-AMM, and No Wick does not use it. On the hackathon's list of what to build, No Wick is under *Perpetuals: "margin and risk engines, liquidations and keepers"* and *Infrastructure: "risk dashboards"*.
+
+The main track asks one question: "could this be a real product that people will actually use?"
+
+| Requirement (the hackathon's own words) | Evidence | Code |
+|---|---|---|
+| "a real user and problem" | Jupiter Perps sends no margin call. In the 7 days to 7 Dec, 7,459 of 13,275 liquidations happened within 2% of entry ([home page](https://nowick.vercel.app)). 3 outside users set Telegram alerts on positions they were watching (our count; we do not publish their wallets). | `db/headline_query.sql`, `src/data/headline-data.ts` |
+| "a working end-to-end demo" | Replay and Watch on live mainnet data. Telegram alerts delivered on 1 and 3 Dec. Save quotes, checks and simulates real deposits on mainnet. **Not yet done:** a deposit signed and sent through No Wick. | `src/jobs/alerts.ts`, `src/data/save-data.ts` |
+| "a reason it belongs on Solana" | Every position change and liquidation is a public program event we decode without asking Jupiter ([Solscan example](https://solscan.io/tx/S7AUbELoX6BopXtWNJxCfhLKN4ChRcZGJapS1T5vn42C17qEBZWmb7r5BqANQjMk3gFYrx2URWVWSCr6UzeQvtx)). The borrow-fee counter sits in custody accounts anyone can read each minute. The fix is a single collateral deposit you sign from a phone. | `src/chain/idl.ts`, `src/jobs/recorder.ts` |
+| "quality of execution" | Liquidation price matches 5,663 real liquidations with a median relative error of 0.0092%. 60 of 60 sampled ledgers reconcile to the cent. 36 offline tests, including 6 kinds of tampered deposit that Save refuses. | `pnpm test`, [Proof](#proof) |
+| "make it clear what's new" | Everything was built during the hackathon. First commit on 1 Dec 2026. | [Disclosure](#disclosure) |
+| "Open-source components are fine if you say so" | Libraries and starting references are listed. | [Disclosure](#disclosure) |
+
+## Proof
+
+| What | Result | Check it |
+|---|---|---|
+| Liquidation-price formula, 5,663 real liquidations (21 Nov–2 Dec) | Median relative error 0.0092%, p90 0.056%, worst 0.60%. Re-run 7 Dec. | `pnpm test-formula` (needs Helius key and local index) |
+| Formula on two fixed real liquidations | BTC long within $0.31, SOL short within $0.01 | `pnpm test`, `src/engine/liquidation-math.test.ts` |
+| Pre-deposit liquidation price against Jupiter's own API | $73.102696 vs Jupiter's $73.110078 (0.01%), SOL long, 1 Dec | [docs/CHAIN.md](docs/CHAIN.md#phase-5-save--end-to-end-quotevalidatesimulate-confirmed-on-real-positions) |
+| Replay ledger reconciliation | 60 of 60 sampled trades reconcile to the cent | [docs/CHAIN.md](docs/CHAIN.md#event-fees-are-per-event) |
+| Save deposit quote, real open SOL short, $2 USDC | Mainnet simulation succeeded (`err: null`), logs `Collateral added in USD: 1999638`. Nothing signed or sent. 1 Dec. | [docs/CHAIN.md](docs/CHAIN.md#collateral-deposit-mechanism-empirical--answered-save-exists-architecture-revised) |
+| A deposit settles the outstanding borrow fee | SOL long, $2 deposit: logs `Collected fee: 7951875`, `Collateral added in USD: 2000030`. Simulation only. | [docs/CHAIN.md](docs/CHAIN.md#a-deposit-settles-the-borrow-fee-corrects-the-1-dec-conclusion-above) |
+| Telegram alert delivered | A real alert for a real open 53x SOL short reached Telegram, 1 Dec. A later live alert was captured for the demo on 3 Dec. | commit `3983b9c` |
+| Live indexing | The home page listed liquidations from 4–5 hours earlier when read on 7 Dec | [nowick.vercel.app](https://nowick.vercel.app) |
+
+### What Save refuses
+
+Every row is a test in `src/chain/validate-save-tx.test.ts` (rows 1–4 run on both fixtures), run against a real captured Jupiter deposit (one SOL-collateral, one token-collateral) that was then altered.
+
+| # | Tampering | What it shows | Stopped by |
+|---|---|---|---|
+| 1 | Deposit amount changed | You get exactly the amount you approved | `the deposit does not match the amount you asked for` |
+| 2 | Extra transfer of the owner's SOL added | Nothing can ride along with the deposit | an error starting `Refusing this transaction` |
+| 3 | Instruction for an unknown program added | Only known programs are allowed | `unrecognised program <id>` |
+| 4 | A different position | The deposit goes to the position you chose | `wrong position` |
+| 5 | SOL wrap redirected to another account | Your SOL goes only into your own wrapped-SOL account | `unexpected system instruction` |
+| 6 | Alert cap token used for another position | An alert's limit cannot be moved to another position | `src/chain/cap-token.ts` rejects it |
+
+### What the data says (live, 7 Dec 2026)
+
+Read from the [home page](https://nowick.vercel.app). These figures update as the indexer runs.
+
+| Finding | Value |
+|---|---|
+| Liquidations in the past 7 days within 2% of entry price | 56.2% (7,459 of 13,275) |
+| Median time a liquidated position had been open | 1.1 h (48.8% under an hour, 20.4% over a day) |
+| Median borrow fee charged at liquidation, as a share of remaining collateral | 0.04% |
+
+**What this does not show.** Borrow fees did not cause most of these liquidations. Most were short-lived, high-leverage positions that a small move wiped out. Borrow fees matter mainly for positions held for days, which is what Watch and the fee warning are for. On 2 Dec the same home-page figure read 84.8%. The share changes with the market.
+
+## Run it
+
+Requires Node 24.12.0 (see `.nvmrc`) and pnpm 10 (we used 10.26.2).
+
+**No keys needed:**
+
 ```bash
-pnpm recorder            # snapshot custodies every 60s
+pnpm install     # install dependencies
+pnpm test        # 36 engine and Save-check tests on real mainnet fixtures
+```
+
+**Full app** (needs Postgres, a [Helius](https://helius.dev) RPC key, and a Telegram bot token for alerts):
+
+```bash
+cp .env.example .env     # then fill in Helius, Postgres and Telegram values
+pnpm db:migrate          # create tables from db/schema.sql
+pnpm dev                 # web app on http://localhost:3000
+pnpm recorder            # read custody accounts every 60 s
+pnpm index-forward       # index events up to the chain tip
 pnpm indexer             # walk history backward
-pnpm index-forward       # catch up to the chain tip
 pnpm telegram-bot        # local long-polling bot
 ```
 
-### Verify It Yourself
+| Do this | See this |
+|---|---|
+| Open `/replay/<liquidation signature>` | Price chart, collateral ledger, smallest top-up that would have survived |
+| Open `/watch/<wallet>` | Each open position's distance from liquidation and hours left |
+| `pnpm decode-liquidation <signature>` | The decoded `LiquidateFullPositionEvent` fields |
+| `pnpm test-save-quote <open position>` | Quote, check and mainnet simulation. Signs and sends nothing. |
+| `pnpm test-formula` | The formula against every indexed liquidation, with the error summary |
 
-```bash
-pnpm test                       # engine and Save-check tests, with real mainnet fixtures
-pnpm test-formula               # formula against every indexed liquidation
-pnpm decode-liquidation <sig>   # decode one liquidation event
-pnpm test-save-quote <position> # quote, check and simulate; signs nothing
-```
+Hosting (Vercel, Supabase, cron-job.org) is described in [docs/DEPLOY.md](docs/DEPLOY.md).
 
----
+## Status: what is real and what is not yet
 
-## Built With
+| Part | State |
+|---|---|
+| Replay, Watch, home-page statistics | Live on mainnet data |
+| Telegram price and fee warnings | Live. Real alerts delivered on 1 Dec and 3 Dec. 3 outside users so far (our count) |
+| Indexer and recorder | Live, run every 10 min and every 1 min by an external scheduler |
+| Save quote, check and simulation | Live on mainnet for real open positions |
+| Save sign and send | Built. **Never run end to end.** No deposit has been signed and sent through No Wick. |
+| Save on Phantom mobile | Built (deep link into Phantom). Not tested. |
+| Solana Action (blink) | Live endpoint. Not tried in a blink client. |
 
-Built solo by **Emeka Manuel** during the Solana Foundation Perps & Prediction Markets hackathon.
+## Limitations
 
-Open-source components: [Next.js](https://nextjs.org), [React](https://react.dev), [@solana/web3.js](https://github.com/solana-foundation/solana-web3.js), [Anchor](https://github.com/solana-foundation/anchor), [Solana Wallet Adapter](https://github.com/anza-xyz/wallet-adapter), [node-postgres](https://github.com/brianc/node-postgres) and [bs58](https://github.com/cryptocoinjs/bs58). Starting references: [jupiter-perps-anchor-idl-parsing](https://github.com/julianfssen/jupiter-perps-anchor-idl-parsing) and the `jupiter-perps-api-sdk` package, both by julianfssen. Data from [Helius](https://helius.dev) and Jupiter's perps API.
+- **Save is unproven end to end.** Simulation succeeds, but no real deposit has gone through.
+- **Jupiter is trusted for the deposit.** Jupiter's API builds the transaction and its keepers co-sign and send it. We check what we are given, but we depend on Jupiter's endpoint being up.
+- **A blink cannot deposit directly.** The transaction needs Jupiter's keeper signatures, so the Action links out to the Save page. Not every blink client supports external links.
+- **The alert's cap applies only to the alert's link.** Opening Save directly uses the $10,000 ceiling.
+- **Alerts can arrive late.** Price is checked once a minute, so a fast move can liquidate before a message arrives.
+- **One scheduler, no backup.** If cron-job.org stops calling us, recording and alerts stop. The tick route returns `500` when the newest snapshot is over 10 minutes old, but nothing pages us.
+- **Hours left is a projection.** It assumes the last hour's borrow rate continues and the price holds still.
+- **Replay has gaps.** Its chart starts at the last change to a position. Trades with more than 600 transactions get a liquidation-only ledger. Borrow-fee paths between recorder snapshots are estimated, drawn dashed, and anchored to the on-chain total. Market prices come from Jupiter's API, not its on-chain oracle.
+- **Free-tier hosting.** Supabase pauses after about a week idle. Snapshots are pruned to 14 days. Vercel Hobby is for non-commercial use.
+- **Small, unverified traction.** 3 outside users, counted by us. The feedback is informal and nobody has paid.
+- **Scope.** SOL, ETH and BTC markets only. No opening, closing or resizing trades.
 
-No Wick is not affiliated with Jupiter.
+## Costs, business model, traction, next
 
----
+- **Costs:** $0 a month so far on free tiers (Vercel, Supabase, cron-job.org, Helius). Helius use is estimated at about 6,000 credits a day against a 1M-a-month free plan. This is an estimate from published credit prices and a measured 23 transactions a minute on 2 Dec ([docs/DEPLOY.md](docs/DEPLOY.md)).
+- **Who pays us:** nobody yet. No payment is built. The plan is a monthly subscription for the Telegram bot: watch up to 3 open positions free, then pay for more.
+- **Traction:** 3 outside users have tried the Telegram bot and set alerts on positions they were watching. This is our own count; we do not publish their wallets. No payments.
+- **Feedback:** these users told us the suggested top-up and the timing of the warnings were accurate, and that they want the warning because Jupiter does not send one. Nothing has shipped from this feedback yet.
+- **Next:**
+  1. Sign and send a real Save deposit end to end, and record the transaction here.
+  2. Test Save in Phantom mobile and in a blink client.
+  3. Add a second scheduler so alerts survive one failing.
+  4. Backfill oracle price history so Replay charts need no estimate.
 
-<div align="center">
-<b>No Wick never holds your funds. You sign every transaction yourself. Not financial advice.</b><br>
-Built for the Solana Foundation Perps & Prediction Markets Hackathon.
-</div>
+## Layout
+
+| Folder | What it is |
+|---|---|
+| `app/` | Next.js pages (`/`, `/replay`, `/watch`, `/save`) and API routes (Save quote and execute, Solana Action, Telegram webhook, cron tick) |
+| `src/engine/` | Pure functions: liquidation price, fee path, borrow rate, price alerts, Replay ledger. Unit tests live beside them. |
+| `src/chain/` | Jupiter Perps IDL, constants, Save transaction check, alert cap tokens, real transaction fixtures |
+| `src/data/` | Database access and the data behind each page |
+| `src/jobs/` | Indexer, recorder, alerts, Telegram, and the per-minute tick |
+| `scripts/` | Command-line tools: decoders, verifiers, indexer and recorder runners, migrations |
+| `db/` | Postgres schema and the headline query |
+| `docs/` | `CHAIN.md` (verified on-chain facts), `DEPLOY.md` (hosting), `PLAN.md` (build plan) |
+
+## Disclosure
+
+- **Built during the hackathon.** First commit `7e8271d` on 1 Dec 2026; 29 commits to 3 Dec. Submissions close 8 Dec 2026, 4:00 pm ET. No earlier code.
+- **Starting references:** [jupiter-perps-anchor-idl-parsing](https://github.com/julianfssen/jupiter-perps-anchor-idl-parsing) and the `jupiter-perps-api-sdk` npm package, both by julianfssen. The SDK is how we found Jupiter's perps API. We checked every claim from both against mainnet before using it ([docs/CHAIN.md](docs/CHAIN.md)), and fetched the program IDL from chain (`src/idl/perpetuals-onchain.json`).
+- **AI use:** built solo by Emeka Manuel with Claude Code. 19 of the 29 commits carry a `Co-Authored-By: Claude` trailer. The demo narration uses an ElevenLabs voice.
+- **Main libraries and services:** Next.js, React, `@solana/web3.js`, Anchor, Solana Wallet Adapter, node-postgres, bs58. Data from Helius RPC and Jupiter's perps API. Hosted on Vercel, Supabase and cron-job.org.
+- No Wick is not affiliated with Jupiter. Not financial advice.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
