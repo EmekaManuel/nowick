@@ -4,6 +4,7 @@
 // (scripts/indexer.ts is running continuously toward a 30-day window) — it does not fall back
 // to a live on-chain decode for un-indexed signatures yet.
 import { Connection, PublicKey } from "@solana/web3.js";
+import { rpc } from "../chain/rpc.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
 import { loadIdl } from "../chain/idl.js";
 import { CUSTODY_TO_ASSET } from "../chain/custodies.js";
@@ -68,7 +69,7 @@ export async function getReplayData(identifier: string): Promise<ReplayData | nu
 
   const idl = loadIdl();
   const accountsCoder = new BorshAccountsCoder(idl);
-  const connection = new Connection(process.env.HELIUS_RPC_URL!, "confirmed");
+  const connection = rpc();
   const custodyInfo = await connection.getAccountInfo(new PublicKey(custodyPubkey));
   if (!custodyInfo) return null;
   const custody = accountsCoder.decode("Custody", custodyInfo.data);

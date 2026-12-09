@@ -1,6 +1,7 @@
 // Server-side data access for Save (PLAN.md phase 5). Builds and validates a real deposit
 // transaction for a real position; never signs or broadcasts anything itself.
-import { Connection, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
+import { rpc } from "../chain/rpc.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
 import { loadIdl } from "../chain/idl.js";
 import { CUSTODY_TO_ASSET, CUSTODY_TO_TOKEN, ASSET_TO_MINT } from "../chain/custodies.js";
@@ -104,7 +105,7 @@ export interface SaveSummary {
 
 /** What the Save page shows before an amount is chosen. */
 export async function getSaveSummary(positionPubkey: string, capToken?: string | null): Promise<SaveSummary> {
-  const connection = new Connection(process.env.HELIUS_RPC_URL!, "confirmed");
+  const connection = rpc();
   const info = await connection.getAccountInfo(new PublicKey(positionPubkey));
   if (!info) throw new Error("Position not found on-chain. It may be closed, or the link is wrong.");
   const position = new BorshAccountsCoder(loadIdl()).decode("Position", info.data);
@@ -121,7 +122,7 @@ export async function getSaveSummary(positionPubkey: string, capToken?: string |
 /** Re-checks a signed transaction before it is relayed. Owner and collateral token come from the
  * chain, not from the client. */
 export async function verifySignedSave(positionPubkey: string, signedTxBase64: string, rawAmount: string, capToken?: string | null): Promise<void> {
-  const connection = new Connection(process.env.HELIUS_RPC_URL!, "confirmed");
+  const connection = rpc();
   const info = await connection.getAccountInfo(new PublicKey(positionPubkey));
   if (!info) throw new Error("Position not found on-chain");
   const position = new BorshAccountsCoder(loadIdl()).decode("Position", info.data);
@@ -148,7 +149,7 @@ export async function verifySignedSave(positionPubkey: string, signedTxBase64: s
 export async function loadSaveTarget(positionPubkey: string, requestedAmountUsd: number, capToken?: string | null) {
   const idl = loadIdl();
   const accountsCoder = new BorshAccountsCoder(idl);
-  const connection = new Connection(process.env.HELIUS_RPC_URL!, "confirmed");
+  const connection = rpc();
 
   const positionInfo = await connection.getAccountInfo(new PublicKey(positionPubkey));
   if (!positionInfo) throw new Error("Position not found on-chain — it may be closed or the key is wrong.");

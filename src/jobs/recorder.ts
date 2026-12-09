@@ -2,6 +2,7 @@
 // pubkeys discovered on-chain, docs/CHAIN.md) plus a market price for the three trading assets.
 // Reading them by key costs 1 Helius credit; searching the program for them cost 11.
 import { Connection, PublicKey } from "@solana/web3.js";
+import { rpc } from "../chain/rpc.js";
 import { BorshAccountsCoder } from "@coral-xyz/anchor";
 import { pool } from "../data/db.js";
 import { loadIdl, jsonSafe } from "../chain/idl.js";
@@ -48,7 +49,7 @@ function deps() {
     if (!idl.accounts?.find((a: any) => a.name === "Custody")) {
       throw new Error('IDL has no "Custody" account type — layout differs from what PLAN.md assumed.');
     }
-    cached = { coder: new BorshAccountsCoder(idl), connection: new Connection(process.env.HELIUS_RPC_URL!, "confirmed") };
+    cached = { coder: new BorshAccountsCoder(idl), connection: rpc() };
   }
   return cached;
 }

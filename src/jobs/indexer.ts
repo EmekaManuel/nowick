@@ -2,11 +2,12 @@
 // tail used by the hosted worker. Decodes Anchor self-CPI position events out of Helius's bulk
 // Enhanced Transactions API and upserts them into Postgres.
 import { Connection, PublicKey } from "@solana/web3.js";
+import { rpc } from "../chain/rpc.js";
 import { BorshEventCoder } from "@coral-xyz/anchor";
 import bs58 from "bs58";
 import { loadIdl, decodeSelfCpiEvent, jsonSafe } from "../chain/idl.js";
 import { pool } from "../data/db.js";
-import { num, withRetry, STORE_RAW, ONLY_LIQUIDATIONS } from "./util.js";
+import { num, noRetry, withRetry, STORE_RAW, ONLY_LIQUIDATIONS } from "./util.js";
 
 export const PERPS_PROGRAM_ID = new PublicKey("PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu");
 const PERPS_PROGRAM_ID_STR = PERPS_PROGRAM_ID.toBase58();
@@ -15,7 +16,7 @@ const RELEVANT_EVENTS = new Set(["IncreasePositionEvent", "InstantIncreasePositi
 let cached: { eventCoder: BorshEventCoder; connection: Connection } | null = null;
 function deps() {
   if (!cached) {
-    cached = { eventCoder: new BorshEventCoder(loadIdl()), connection: new Connection(process.env.HELIUS_RPC_URL!, "confirmed") };
+    cached = { eventCoder: new BorshEventCoder(loadIdl()), connection: rpc() };
   }
   return cached;
 }
@@ -55,7 +56,11 @@ export async function fetchParsedTxs(signatures: string[]): Promise<ParsedTx[]> 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ transactions: signatures }),
       signal: AbortSignal.timeout(30_000),
-    }).then((r) => {
+    }).then(async (r) => {
+      if (r.status === 429) {
+        const body = await r.text().catch(() => "");
+        if (/max usage/i.test(body)) throw noRetry("Helius parse failed: plan credits used up (429 max usage reached)");
+      }
       if (!r.ok) throw new Error(`Helius parse failed: ${r.status}`);
       return r;
     })
