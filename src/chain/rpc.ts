@@ -28,7 +28,7 @@ const fetchWithFallback: typeof fetch = async (input, init) => {
     primaryRefusedAt = Date.now();
     if (!warned) {
       warned = true;
-      console.error(`[rpc] primary RPC refused or unreachable; using the fallback RPC for ${SKIP_PRIMARY_MS / 60_000} min at a time`);
+      console.error(`[rpc] primary RPC refused or unreachable; using ${new URL(fallbackUrl()).host} for ${SKIP_PRIMARY_MS / 60_000} min at a time`);
     }
   }
   return fetch(fallbackUrl(), init);
